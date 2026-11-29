@@ -52,6 +52,22 @@ describe('suntech envelope', () => {
   });
 });
 
+/** Mensajes reales de springLegado (Syrus 3G): REV con GPS y pánico sin GPS. */
+const legado = JSON.parse(
+  readFileSync(join(__dirname, 'legado-syrus.fixture.json'), 'utf8'),
+) as SuntechTelemetryEnvelope[];
+
+describe('legado envelope (springLegado: Syrus, Stepp, Hope ZX)', () => {
+  it('mismo contrato que suntech, conserva el protocolo', () => {
+    const [pos, alarma] = legado.map((e) => assertSuntechEnvelope(e));
+    expect(pos).toMatchObject({ protocol: 'legado', kind: 'position', deviceId: '357042060000001' });
+    expect(alarma).toMatchObject({ protocol: 'legado', kind: 'alarm' });
+    expect(alarma.payload.Lat).toBeNull();
+    const row = mapSuntechToPosicion('357042060000001', pos.payload);
+    expect(row).toMatchObject({ lat: 19.4321, lng: -99.12345, idEvento: 9, fuentePosicion: 0 });
+  });
+});
+
 describe('SuntechIngestService', () => {
   const lookup = {
     resolveByImei: jest.fn().mockResolvedValue({ imei: '2300000858', idTipoDispositivo: 3, idInstalacion: 10, estatus: 2 }),

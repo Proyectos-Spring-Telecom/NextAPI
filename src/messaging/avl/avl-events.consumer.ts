@@ -66,7 +66,7 @@ export class AvlEventsConsumer {
       await this.jimi.consume(msg);
     } else if (protocol === 'fa100s') {
       await this.fa100s.consume(msg);
-    } else if (protocol === 'suntech') {
+    } else if (protocol === 'suntech' || protocol === 'legado') {
       await this.suntech.consume(msg);
     } else if (protocol === 'phone' && expectedKind === 'position') {
       await this.phone.consume(msg);

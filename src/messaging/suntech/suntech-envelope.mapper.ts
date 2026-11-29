@@ -1,10 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
 import { Posiciones } from '../../entities/Posiciones';
 import { parseFechaHoraPared } from '../shared/fecha-hora-pared.util';
-import { SuntechKind, SuntechPayload, SuntechTelemetryEnvelope } from './suntech.types';
+import { SuntechKind, SuntechPayload, SuntechProtocol, SuntechTelemetryEnvelope } from './suntech.types';
 
 const EVENT_ID_RE = /^[a-fA-F0-9]{64}$/;
 const KINDS: readonly SuntechKind[] = ['position', 'alarm'];
+/** springLegado (Syrus, Stepp, Hope ZX) publica el mismo contrato que springSuntech. */
+const PROTOCOLS: readonly SuntechProtocol[] = ['suntech', 'legado'];
 
 export function parseSuntechEnvelope(raw: string): SuntechTelemetryEnvelope {
   let parsed: unknown;
@@ -30,8 +32,9 @@ export function assertSuntechEnvelope(value: unknown): SuntechTelemetryEnvelope 
   if (!EVENT_ID_RE.test(eventId)) {
     throw new BadRequestException('eventId inválido (se espera SHA-256 hex 64)');
   }
-  if (envelope.protocol !== 'suntech') {
-    throw new BadRequestException('protocol debe ser suntech');
+  const protocol = envelope.protocol as SuntechProtocol;
+  if (!PROTOCOLS.includes(protocol)) {
+    throw new BadRequestException('protocol debe ser suntech o legado');
   }
   if (!KINDS.includes(kind)) {
     throw new BadRequestException('kind debe ser position o alarm');
@@ -51,7 +54,7 @@ export function assertSuntechEnvelope(value: unknown): SuntechTelemetryEnvelope 
   if (kind === 'position' && (typeof payload.Lat !== 'number' || typeof payload.Lng !== 'number')) {
     throw new BadRequestException('payload Lat/Lng requeridos en position');
   }
-  return { eventId, protocol: 'suntech', kind, deviceId, receivedAt, payload };
+  return { eventId, protocol, kind, deviceId, receivedAt, payload };
 }
 
 /** DEV_ID del equipo: deviceId del envelope (o payload.Imei). */
@@ -102,5 +105,6 @@ export function extractSuntechAudit(p: SuntechPayload): unknown {
     Alarma1: p.Alarma1,
     positionValid: p.positionValid ?? null,
     suntech: p.suntech ?? null,
+    ...(p.legado ? { legado: p.legado } : {}),
   };
 }

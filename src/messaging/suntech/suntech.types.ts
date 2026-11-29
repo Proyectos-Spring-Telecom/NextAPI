@@ -4,8 +4,12 @@
  * - position: solo con fix GPS (Lat/Lng medidas).
  * - alarm: pánico, robo, desplazamiento ilegal, energía, colisión, antena
  *   GNSS, batería y exceso de velocidad; sin GPS llega con Lat/Lng = null.
+ * - `legado` (springLegado: Syrus 3G, Stepp, Hope ZX) usa el mismo envelope y payload;
+ *   deviceId = IMEI de 15 dígitos (Dispositivos.Imei).
  * - deviceId = DEV_ID sin ceros a la izquierda (9 o 10 dígitos), como lo dio de alta el legacy (Dispositivos.Imei de los AVL).
  */
+export type SuntechProtocol = 'suntech' | 'legado';
+
 export type SuntechKind = 'position' | 'alarm';
 
 export interface SuntechPayload {
@@ -27,11 +31,12 @@ export interface SuntechPayload {
   FuentePosicion?: number | null;
   RadioM?: number | null;
   suntech?: Record<string, unknown>;
+  legado?: Record<string, unknown>;
 }
 
 export interface SuntechTelemetryEnvelope {
   eventId: string;
-  protocol: 'suntech';
+  protocol: SuntechProtocol;
   kind: SuntechKind;
   deviceId: string;
   receivedAt: string;

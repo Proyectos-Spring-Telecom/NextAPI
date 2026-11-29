@@ -1,0 +1,89 @@
+[
+  {
+    "eventId": "18038564bdfeddbfd392f640ad8c6ded8a5e80649871be066d238b9ab7ca3eb6",
+    "protocol": "legado",
+    "kind": "position",
+    "deviceId": "357042060000001",
+    "receivedAt": "2026-11-29T18:00:00.000Z",
+    "payload": {
+      "Imei": "357042060000001",
+      "Lat": 19.4321,
+      "Lng": -99.12345,
+      "Estado": 0,
+      "FechaHora": "2026-11-29 11:59:42",
+      "Velocidad": 0,
+      "Direccion": 35,
+      "Odometro": null,
+      "Ignicion": null,
+      "Alarma1": null,
+      "Alarma2": null,
+      "Energia": null,
+      "IdEvento": 9,
+      "IdFoto": null,
+      "Bateria": 4.1,
+      "Alimentacion": null,
+      "GPS": 9,
+      "GSM": null,
+      "Movimiento": 1,
+      "Combustible": null,
+      "positionValid": true,
+      "FuentePosicion": 0,
+      "RadioM": null,
+      "legado": {
+        "brand": "syrus",
+        "header": "REV21",
+        "eventCode": 21,
+        "eventLabel": "Transmisión",
+        "gpsValid": true,
+        "fixFlag": true,
+        "historical": false,
+        "deviceTimestamp": "2026-11-29T17:59:42.000Z",
+        "batteryVolt": 4.1,
+        "extras": {
+          "SV": "9",
+          "BL": "4100",
+          "source": "1",
+          "age": "2"
+        }
+      }
+    }
+  },
+  {
+    "eventId": "24566d252d7bcdfb91ad54786df2995f782115330e8a0cc690cb7e0759dad8ad",
+    "protocol": "legado",
+    "kind": "alarm",
+    "deviceId": "357042060000001",
+    "receivedAt": "2026-11-29T18:00:00.000Z",
+    "payload": {
+      "Imei": "357042060000001",
+      "Lat": null,
+      "Lng": null,
+      "Estado": 2,
+      "FechaHora": "2026-11-29 12:00:00",
+      "Velocidad": 0,
+      "Ignicion": null,
+      "IdEvento": 5,
+      "Alarma1": 9,
+      "positionValid": false,
+      "FuentePosicion": null,
+      "RadioM": null,
+      "legado": {
+        "brand": "syrus",
+        "header": "REV09",
+        "eventCode": 9,
+        "eventLabel": "Pánico",
+        "gpsValid": false,
+        "fixFlag": false,
+        "historical": true,
+        "deviceTimestamp": "2026-11-29T17:59:42.000Z",
+        "batteryVolt": null,
+        "extras": {
+          "SV": "0",
+          "source": "1",
+          "age": "1"
+        },
+        "alarm": "panico"
+      }
+    }
+  }
+]

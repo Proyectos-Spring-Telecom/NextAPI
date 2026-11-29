@@ -15,9 +15,9 @@ export class SuntechEventsConsumer {
 
     const result = await this.ingest.handleEnvelope(envelope, routingKey);
     if (result.duplicate) {
-      this.logger.debug(`suntech duplicado ${envelope.eventId}`);
+      this.logger.debug(`${envelope.protocol} duplicado ${envelope.eventId}`);
     } else if (result.audited) {
-      this.logger.debug(`suntech alarm auditada ${envelope.eventId} (${routingKey})`);
+      this.logger.debug(`${envelope.protocol} alarm auditada ${envelope.eventId} (${routingKey})`);
     }
   }
 }

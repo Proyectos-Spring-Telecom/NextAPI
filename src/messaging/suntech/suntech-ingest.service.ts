@@ -45,7 +45,7 @@ export class SuntechIngestService {
         error instanceof DeviceImeiMissingError
       ) {
         await this.huerfanos.registrar({
-          protocol: 'suntech',
+          protocol: envelope.protocol,
           deviceId: imeiKey,
           motivo: error instanceof DeviceImeiMissingError ? 'sin_imei' : 'no_registrado',
           routingKey,
