@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Posiciones } from '../../entities/Posiciones';
 import { parseFechaHoraPared } from '../shared/fecha-hora-pared.util';
+import { PosicionIngestMedia } from '../shared/posicion-ingest.types';
 import { SuntechKind, SuntechPayload, SuntechProtocol, SuntechTelemetryEnvelope } from './suntech.types';
 
 const EVENT_ID_RE = /^[a-fA-F0-9]{64}$/;
@@ -94,6 +95,17 @@ export function mapSuntechToPosicion(imei: string, p: SuntechPayload): Partial<P
     idVideo3: null,
     fuentePosicion: 0,
     radioM: null,
+  };
+}
+
+/** Fotos del payload (solo URLs públicas; el ingest ignora lo demás). */
+export function extractSuntechMedia(p: SuntechPayload): PosicionIngestMedia | undefined {
+  if (!p.Foto1 && !p.Foto2 && !p.Foto3) return undefined;
+  return {
+    Foto1: p.Foto1 ?? null,
+    Foto2: p.Foto2 ?? null,
+    Foto3: p.Foto3 ?? null,
+    multimediaId: p.IdFoto != null && Number.isFinite(Number(p.IdFoto)) ? Number(p.IdFoto) : null,
   };
 }
 

@@ -27,6 +27,12 @@ export interface SuntechPayload {
   Alimentacion?: number | null;
   GPS?: number | null;
   Movimiento?: number | null;
+  /** URLs públicas (springLegado: fotos de las cámaras Syrus por FTP). */
+  Foto1?: string | null;
+  Foto2?: string | null;
+  Foto3?: string | null;
+  /** Número de foto del equipo (PS00 del Syrus) → Fotos.IdFoto. */
+  IdFoto?: number | null;
   positionValid?: boolean;
   FuentePosicion?: number | null;
   RadioM?: number | null;

@@ -9,7 +9,7 @@ import { PosicionIngestService } from '../shared/posicion-ingest.service';
 import { PosicionIngestResult } from '../shared/posicion-ingest.types';
 import { TelemetriaHuerfanosService } from 'src/telemetria-huerfanos/telemetria-huerfanos.service';
 import { parseFechaHoraPared } from '../shared/fecha-hora-pared.util';
-import { extractSuntechAudit, mapSuntechToPosicion, resolveSuntechImei } from './suntech-envelope.mapper';
+import { extractSuntechAudit, extractSuntechMedia, mapSuntechToPosicion, resolveSuntechImei } from './suntech-envelope.mapper';
 import { SuntechTelemetryEnvelope } from './suntech.types';
 
 /**
@@ -85,6 +85,10 @@ export class SuntechIngestService {
       return this.posicionIngest.ingestAlarm(base);
     }
 
-    return this.posicionIngest.ingestPosition({ ...base, posicion: mapSuntechToPosicion(imei, envelope.payload) });
+    return this.posicionIngest.ingestPosition({
+      ...base,
+      posicion: mapSuntechToPosicion(imei, envelope.payload),
+      media: extractSuntechMedia(envelope.payload),
+    });
   }
 }

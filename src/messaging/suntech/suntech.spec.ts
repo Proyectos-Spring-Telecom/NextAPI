@@ -82,6 +82,19 @@ describe('SuntechIngestService', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
+  it('legado con foto (Syrus por FTP): Foto1/Foto2 e IdFoto pasan como media', async () => {
+    const [pos] = legado;
+    const conFoto = { ...pos, payload: { ...pos.payload, IdEvento: 10, Foto1: 'https://x/a.jpg', Foto2: 'https://x/b.jpg', IdFoto: 77 } };
+    await service.handleEnvelope(conFoto as SuntechTelemetryEnvelope, 'legado.position');
+    expect(ingest.ingestPosition).toHaveBeenCalledWith(
+      expect.objectContaining({ media: { Foto1: 'https://x/a.jpg', Foto2: 'https://x/b.jpg', Foto3: null, multimediaId: 77 } }),
+    );
+    jest.clearAllMocks();
+    await service.handleEnvelope(stt, 'suntech.position');
+    expect(ingest.ingestPosition).toHaveBeenCalledWith(expect.objectContaining({ media: undefined }));
+    jest.clearAllMocks();
+  });
+
   it('posición → ingestPosition; alarma con GPS → auditoría; pánico sin GPS → incidente sin ubicación', async () => {
     await service.handleEnvelope(stt, 'suntech.position');
     expect(ingest.ingestPosition).toHaveBeenCalledWith(expect.objectContaining({ protocol: 'suntech', imei: '2300000858' }));
