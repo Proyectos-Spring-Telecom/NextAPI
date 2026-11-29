@@ -10,7 +10,7 @@
 #                                                   el .env); no toca a los demás ni las políticas
 #
 # Contraseñas: ~/rabbitmq-usuarios.env (600) con SOCK_TRACKCAM=…, SOCK_TRACKGAS=…,
-# SOCK_PANEL=…, SOCK_FA100S=…, SOCK_S18=…, SOCK_SUNTECH=…, SOCK_SION=…, SENTINELA=…. Se borra al terminar.
+# SOCK_PANEL=…, SOCK_FA100S=…, SOCK_S18=…, SOCK_SUNTECH=…, SOCK_LEGADO=…, SOCK_SION=…, SENTINELA=…. Se borra al terminar.
 # Nunca se imprimen. Idempotente: una segunda corrida deja todo igual.
 set -euo pipefail
 VH=/
@@ -67,6 +67,8 @@ usuario sock_fa100s   "${SOCK_FA100S:-}"   '^$' '^telemetry$' '^telemetry\.comma
 usuario sock_s18      "${SOCK_S18:-}"      '^$' '^telemetry$' '^telemetry\.commands\.s18$'
 usuario sock_trackphone "${SOCK_TRACKPHONE:-}" '^$' '^telemetry$' '^telemetry\.commands\.phone$'
 usuario sock_suntech    "${SOCK_SUNTECH:-}"    '^$' '^telemetry$' '^telemetry\.commands\.suntech$'
+# springLegado (Syrus 3G, Stepp, Hope ZX): solo publica legado.*; sin comandos.
+usuario sock_legado     "${SOCK_LEGADO:-}"     '^$' '^telemetry$' '^$'
 # Server_Socket de Sion (.NET, fuera de nuestros servidores): solo publica
 # jimi.position; no recibe comandos. Entra por 5671 con TLS (reemplaza a avl).
 usuario sock_sion     "${SOCK_SION:-}"     '^$' '^telemetry$' '^$'
