@@ -4,6 +4,7 @@ import { RelojConfig } from 'src/entities/RelojConfig';
 import { Dispositivos } from 'src/entities/Dispositivos';
 import { BitacoraModule } from 'src/bitacora/bitacora.module';
 import { TenantFilterModule } from 'src/common/tenant-filter/tenant-filter.module';
+import { ComandosModule } from 'src/comandos/comandos.module';
 import { RelojesController } from './relojes.controller';
 import { RelojesService } from './relojes.service';
 
@@ -13,6 +14,7 @@ import { RelojesService } from './relojes.service';
     TypeOrmModule.forFeature([RelojConfig, Dispositivos]),
     BitacoraModule,
     TenantFilterModule,
+    ComandosModule,
   ],
   controllers: [RelojesController],
   providers: [RelojesService],

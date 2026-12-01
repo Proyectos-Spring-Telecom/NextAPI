@@ -87,21 +87,74 @@ describe('RelojesService: alcance por cliente', () => {
   const padre = { userId: 1, idCliente: 10, rol: 6 };
   const bitacora = { logToBitacora: jest.fn() };
 
-  const servicio = (reloj: Partial<RelojConfig> | null) => {
+  const servicio = (reloj: Partial<RelojConfig> | null, instalacion: { id: number } | null = null) => {
     const repository = {
       findOne: jest.fn().mockResolvedValue(reloj),
       save: jest.fn(async (e: unknown) => e),
+      manager: { findOne: jest.fn().mockResolvedValue(instalacion) },
     };
     const dataSource = { createQueryRunner: jest.fn() };
+    const relojComandos = {
+      aplicarConfiguracion: jest.fn().mockResolvedValue({ status: 'success', data: { comandos: [71, 72] } }),
+    };
     const svc = new RelojesService(
       repository as never,
       { findOne: jest.fn() } as never,
       dataSource as never,
       bitacora as never,
       tenant, {} as never,
+      relojComandos as never,
     );
-    return { svc, repository, dataSource };
+    return { svc, repository, dataSource, relojComandos };
   };
+
+  it('editar la caída en el catálogo con el reloj instalado: se le manda solo lo que cambió', async () => {
+    const reloj = {
+      idDispositivo: 5,
+      idDispositivo2: { idCliente: 11 },
+      intervaloReporteSegundos: 600,
+      deteccionCaida: 1,
+      llamadaPorCaida: 1,
+      sensibilidadCaida: 1,
+    };
+    const { svc, relojComandos } = servicio(reloj as never, { id: 1000466 });
+    // El front manda el formulario completo: solo la sensibilidad cambió.
+    const r = await svc.update(
+      5,
+      { intervaloReporteSegundos: 600, deteccionCaida: 1, llamadaPorCaida: 1, sensibilidadCaida: 6 },
+      10,
+      1,
+      padre,
+    );
+    expect(relojComandos.aplicarConfiguracion).toHaveBeenCalledWith(padre, 1000466, { sensibilidadCaida: 6 });
+    expect(r).toMatchObject({ data: { enviadoAlReloj: true, comandos: [71, 72] } });
+  });
+
+  it('la caída se manda con detección y llamada como booleanos', async () => {
+    const reloj = { idDispositivo: 5, idDispositivo2: { idCliente: 11 }, deteccionCaida: 1, llamadaPorCaida: 1 };
+    const { svc, relojComandos } = servicio(reloj as never, { id: 7 });
+    await svc.update(5, { llamadaPorCaida: 0 }, 10, 1, padre);
+    expect(relojComandos.aplicarConfiguracion).toHaveBeenCalledWith(padre, 7, { llamadaPorCaida: false });
+  });
+
+  it('sin cambios de configuración no manda nada', async () => {
+    const reloj = { idDispositivo: 5, idDispositivo2: { idCliente: 11 }, sensibilidadCaida: 6 };
+    const { svc, relojComandos, repository } = servicio(reloj as never, { id: 7 });
+    const r = await svc.update(5, { sensibilidadCaida: 6, intervaloGpsSegundos: 300 }, 10, 1, padre);
+    expect(relojComandos.aplicarConfiguracion).not.toHaveBeenCalled();
+    expect(repository.manager.findOne).not.toHaveBeenCalled();
+    expect(r.data).not.toHaveProperty('enviadoAlReloj');
+  });
+
+  it('sin instalación activa: se guarda y avisa que no se mandó', async () => {
+    const reloj = { idDispositivo: 5, idDispositivo2: { idCliente: 11 }, sensibilidadCaida: 3 };
+    const { svc, relojComandos, repository } = servicio(reloj as never, null);
+    const r = await svc.update(5, { sensibilidadCaida: 6 }, 10, 1, padre);
+    expect(repository.save).toHaveBeenCalled();
+    expect(relojComandos.aplicarConfiguracion).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ data: { enviadoAlReloj: false, comandos: [] } });
+    expect(r.message).toContain('no se mandó al reloj');
+  });
 
   it('detalle de un cliente hijo: lo ve; de un cliente ajeno: 404', async () => {
     const { svc } = servicio({ idDispositivo: 5, idDispositivo2: { idCliente: 11 } } as never);

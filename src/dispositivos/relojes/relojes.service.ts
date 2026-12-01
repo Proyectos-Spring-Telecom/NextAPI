@@ -9,6 +9,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, FindOptionsWhere, Not, Repository } from 'typeorm';
 import { RelojConfig } from 'src/entities/RelojConfig';
 import { Dispositivos } from 'src/entities/Dispositivos';
+import { Instalaciones } from 'src/entities/Instalaciones';
+import { RelojComandosService } from 'src/comandos/reloj-comandos.service';
+import { ConfiguracionRelojDto } from 'src/comandos/dto/configuracion-reloj.dto';
+import type { RelojConfigKey } from './reloj-config.keys';
 import { BitacoraLoggerService } from 'src/bitacora/bitacora.service';
 import { CreateRelojDto } from './dto/create-reloj.dto';
 import { UpdateRelojDto } from './dto/update-reloj.dto';
@@ -54,6 +58,7 @@ export class RelojesService {
     private readonly bitacoraLogger: BitacoraLoggerService,
     private readonly tenantFilter: TenantFilterService,
     private readonly motor: MotorActivosService,
+    private readonly relojComandos: RelojComandosService,
   ) { }
 
   async create(
@@ -220,6 +225,50 @@ export class RelojesService {
     }
   }
 
+  /**
+   * La configuración que el reloj entiende (intervalo, caída, sensibilidad)
+   * cambiada desde el catálogo también se le manda, igual que desde su
+   * instalación (`POST instalaciones/:id/reloj/configuracion`): antes solo se
+   * guardaba y el reloj se quedaba con otra (1/12/2026: Next decía
+   * sensibilidad 1 y el reloj seguía en 4). Solo lo que cambió. Sin
+   * instalación activa no hay a quién mandarlo: queda guardado y se avisa.
+   * `intervaloGpsSegundos` no es un comando del reloj (lo decide el socket).
+   */
+  private async mandarConfiguracionAlReloj(
+    idDispositivo: number,
+    antes: Partial<Record<RelojConfigKey, number | null>>,
+    dto: UpdateRelojDto,
+    alcance: UsuarioAlcance,
+  ): Promise<{ cambio: boolean; comandos?: number[]; mensaje?: string }> {
+    const nuevo = pickRelojConfig(dto);
+    const cambia = (k: RelojConfigKey) => nuevo[k] != null && Number(nuevo[k]) !== Number(antes[k]);
+    const config: ConfiguracionRelojDto = {};
+    if (cambia('intervaloReporteSegundos')) config.intervaloReporteSegundos = Number(nuevo.intervaloReporteSegundos);
+    if (cambia('deteccionCaida')) config.deteccionCaida = Number(nuevo.deteccionCaida) === 1;
+    if (cambia('llamadaPorCaida')) config.llamadaPorCaida = Number(nuevo.llamadaPorCaida) === 1;
+    if (cambia('sensibilidadCaida')) config.sensibilidadCaida = Number(nuevo.sensibilidadCaida);
+    if (Object.keys(config).length === 0) return { cambio: false };
+
+    const inst = await this.repository.manager.findOne(Instalaciones, {
+      where: { idDispositivo, estatus: EstatusEnum.ACTIVO, clase: 'RELOJ' },
+      select: { id: true },
+      order: { id: 'DESC' },
+    });
+    if (!inst) {
+      return {
+        cambio: true,
+        mensaje:
+          'Reloj actualizado. La configuración quedó guardada, pero no se mandó al reloj porque no tiene instalación activa.',
+      };
+    }
+    const r = await this.relojComandos.aplicarConfiguracion(alcance, Number(inst.id), config);
+    return {
+      cambio: true,
+      comandos: (r.data?.comandos ?? []).map(Number),
+      mensaje: 'Reloj actualizado; la configuración se manda al reloj.',
+    };
+  }
+
   async update(
     id: number,
     dto: UpdateRelojDto,
@@ -240,8 +289,10 @@ export class RelojesService {
       await this.tenantFilter.assertClienteVisible(alcance, clienteEquipo(entity), 'Reloj');
       const idClienteRecurso = clienteEquipo(entity);
 
+      const antes = pickRelojConfig(entity);
       Object.assign(entity, pickRelojConfig(dto));
       await this.repository.save(entity);
+      const envio = await this.mandarConfiguracionAlReloj(id, antes, dto, alcance);
 
       const hayCamposDispositivo =
         dto.numeroSerie !== undefined ||
@@ -304,8 +355,12 @@ export class RelojesService {
 
       return {
         status: 'success',
-        message: 'Reloj actualizado correctamente',
-        data: { id, nombre: dto.numeroSerie ?? String(id) },
+        message: envio.mensaje ?? 'Reloj actualizado correctamente',
+        data: {
+          id,
+          nombre: dto.numeroSerie ?? String(id),
+          ...(envio.cambio ? { enviadoAlReloj: envio.comandos != null, comandos: envio.comandos ?? [] } : {}),
+        },
       };
     } catch (error) {
       await this.bitacoraLogger.logToBitacora(

@@ -14,6 +14,6 @@ import { TelefonoComandosController } from './telefono-comandos.controller';
   imports: [RabbitMqModule, TenantFilterModule],
   controllers: [RelojComandosController, TrackCamComandosController, TelefonoComandosController],
   providers: [ComandosService, RelojComandosService, TrackCamComandosService, TelefonoComandosService],
-  exports: [ComandosService],
+  exports: [ComandosService, RelojComandosService],
 })
 export class ComandosModule {}
