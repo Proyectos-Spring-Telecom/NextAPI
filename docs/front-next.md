@@ -228,6 +228,7 @@ NextAPI `dev-isra` `4881af4`. El reloj FA100S ya no se da de alta como Rastreado
 | `sensibilidadCaida` | Deslizador 1–6 con leyenda "más sensible ↔ menos sensible" (1 = más sensible), por defecto 3 |
 
 **Otros cambios:**
+- Al editar un reloj instalado, lo que cambió de reporte, caída y sensibilidad se le manda al reloj. Mostrar el `message` de la respuesta: si `data.enviadoAlReloj` es `false` (sin instalación activa), avisar que quedó guardado pero no se mandó.
 - El alta genérica `POST /dispositivos` rechaza el tipo RELOJ: el selector de tipo debe llevar a esta pantalla, igual que Trackcam.
 - En la instalación, el reloj se asigna a un producto de tipo **Persona**, no a un vehículo.
 - Eventos nuevos en el historial y en las alertas: 35 Caída, 36 Pulsera retirada, 37 Ritmo cardiaco anormal (SOS usa el 5 y batería baja el 3). La caída y el SOS abren **cada uno su incidente** (NextAPI `bea60d3`): la descripción dice "Alerta automática: Caída" o "Alerta automática: Help Me", y uno abierto no bloquea al otro. El front debe mostrarlos distintos (icono y texto); conviene rotular el 5 como "Botón de emergencia (SOS)" en relojes. Si llega la misma alerta con su incidente aún abierto, no se abre otro: NextAPI (`6668562`) la agrega como **seguimiento** con `medio = "Alerta automática"` y `idUsuario = null` ("Nueva alerta: Caída · ubicación … · posición …"). El front debe destacar esos seguimientos (no son de un usuario) y avisar al monitorista cuando llegue uno nuevo a un incidente que ya está viendo.
