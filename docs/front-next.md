@@ -129,7 +129,7 @@ https://springtelecom.mx/trackcam/data/trackcam/{AAAAMM}/{terminalId}/{uuid}.jpg
 ```
 
 - Al ser del mismo origen que la app, el `fetch` funciona sin CORS.
-- Las históricas (`https://spcode.ddns.net/registros/data/...`) se siguen sirviendo.
+- Las históricas ya están en `springtelecom.mx` (`/trackcam/data/...` y `/legado/data/...`); desde el 30/11/2026 ninguna liga de Fotos/Videos usa `spcode`.
 - `toFetchableMediaUrl()` hoy solo reconoce `/registros/...` de `spcode`. Conviene que reconozca también `/trackcam/data/`.
 - Los MP4 aceptan pedidos por rango (`Range`), así que el reproductor puede adelantar.
 

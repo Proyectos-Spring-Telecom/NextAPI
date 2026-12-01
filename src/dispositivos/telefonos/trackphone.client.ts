@@ -26,7 +26,7 @@ const TIMEOUT_MS = 10_000;
  * Cliente del registro de springTrackPhone (`POST /webhooks/next`), con la
  * misma firma HMAC que el webhook de TrackCam. A diferencia de ese webhook,
  * es síncrono: la respuesta trae el código de alta que se muestra una vez.
- * `TRACKPHONE_URL` (p. ej. https://spcode.ddns.net/api-springtrackphone) y
+ * `TRACKPHONE_URL` (p. ej. https://rastreo.springtelecom.mx) y
  * `TRACKPHONE_WEBHOOK_SECRET` (el `WEBHOOK_SECRET` del socket).
  */
 @Injectable()
