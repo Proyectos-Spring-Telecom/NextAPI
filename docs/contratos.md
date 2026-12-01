@@ -506,12 +506,21 @@ Los sockets no filtran equipos (salvo TrackCam, que tiene registro propio): **Ne
 | `jimi` (TrackGas) | IMEI | Igual, buscando por `Dispositivos.Imei` |
 | `fa100s` (Reloj) | IMEI | Igual que `jimi`, buscando por `Dispositivos.Imei` |
 | `phone` (Teléfono) | IMEI | Igual que `jimi`, buscando por `Dispositivos.Imei` |
+| `suntech` / `legado` (Suntech, Syrus, Stepp, Hope) | IMEI | Igual que `jimi`, buscando por `Dispositivos.Imei` |
 | `axpro` (Panel) | Cuenta SIA | No hay `PanelAlarma` activo. El evento sigue guardándose en `EventoAlarma` con `Estatus=0`; el heartbeat se descarta |
 
 - Upsert por `Protocol + DeviceId`: primera y última vez, número de mensajes, último routing key y última posición si la trae.
 - El mensaje **se confirma** (no va a la DLQ). Un fallo al escribir la tabla solo se registra en log; no frena la cola.
 - Log: `warn` solo la primera vez que aparece un equipo (`Equipo sin alta: …`); las repeticiones van en `debug`.
-- Al darlo de alta, deja de registrarse (su `UltimaVez` se queda fija). `DELETE` lo quita de la lista; si sigue transmitiendo sin alta, vuelve a aparecer.
+- Al darlo de alta, deja de registrarse. `DELETE` lo quita de la lista; si sigue transmitiendo sin alta, vuelve a aparecer.
+
+**Recorrido previo al alta (`TelemetryPendiente`, 1/12/2026).** De los protocolos de posiciones (`fa100s`, `jimi`, `phone`, `suntech`, `legado`) con motivo `no_registrado`, además del contador se guarda el mensaje completo (`INSERT IGNORE` por `EventId`). Cada `TELEMETRY_PENDIENTE_INTERVAL_SEC` (300) `TelemetriaPendienteScheduler` (`src/messaging/pendiente/`) busca los equipos que ya tienen alta y pasa sus mensajes, en orden de llegada, por el ingest de su protocolo como **históricos**:
+
+- van a `Posiciones` (el trigger de `UltimaPosicion` ignora las atrasadas) y a `TelemetryIngestLog`, con el tiempo detenido calculado sobre el historial;
+- **no** abren incidentes (alerta, sin ubicación, inservible, ubicación GPS de alerta) ni avisan geocercas o puntos de interés: pasaron hace horas y nadie los puede atender ya;
+- se borran de `TelemetryPendiente` y se borra la fila del equipo en `TelemetryHuerfanos`.
+
+Lo que no se da de alta se borra a los `TELEMETRY_PENDIENTE_DIAS` (15). Mientras no haya alta nadie lo ve (el acceso va por equipo → cliente). `jt808` (TrackCam, con registro propio) y `axpro` (paneles) no se guardan. DDL: `deploy/sql/TelemetryPendiente.sql`.
 
 ### 12.7 Usuarios del broker y topes
 
@@ -709,6 +718,9 @@ Validadas con Joi en `app.module.ts`.
 | `CONSUMER_WATCHDOG_MINUTES` | No (15) | Reconexión preventiva |
 | `QUEUE_IDLE_WARN_SECONDS` | No (900) | Idle y ventana de fallos/DLQ en `/health/rabbitmq/queues` |
 | `DEVICE_LOOKUP_CACHE_TTL_SEC` | No (600) | Cache de lookup de dispositivos |
+| `TELEMETRY_PENDIENTE_DIAS` | No (15) | Días que se guardan los mensajes de un equipo sin alta (`TelemetryPendiente`) para pasarlos a Posiciones al darlo de alta |
+| `TELEMETRY_PENDIENTE_INTERVAL_SEC` | No (300) | Cada cuánto se buscan equipos recién dados de alta con mensajes en espera |
+| `TELEMETRY_PENDIENTE_ENABLED` | No (true) | `false` apaga el paso a Posiciones (los mensajes se siguen guardando) |
 
 No hay plantilla en el repositorio (`.env.example` está en `.gitignore`): usar la tabla de variables de esta sección.
 

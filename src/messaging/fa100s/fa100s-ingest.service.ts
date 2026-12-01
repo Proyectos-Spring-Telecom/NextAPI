@@ -6,7 +6,7 @@ import {
   DeviceNotFoundError,
 } from '../shared/device-lookup.service';
 import { PosicionIngestService } from '../shared/posicion-ingest.service';
-import { PosicionIngestResult } from '../shared/posicion-ingest.types';
+import { IngestOpciones, PosicionIngestResult } from '../shared/posicion-ingest.types';
 import { TelemetriaHuerfanosService } from 'src/telemetria-huerfanos/telemetria-huerfanos.service';
 import {
   extractFa100sAudit,
@@ -35,6 +35,7 @@ export class Fa100sIngestService {
   async handleEnvelope(
     envelope: Fa100sTelemetryEnvelope,
     routingKey: string,
+    opts: IngestOpciones = {},
   ): Promise<PosicionIngestResult> {
     const imeiKey = resolveFa100sImei(envelope);
 
@@ -51,6 +52,8 @@ export class Fa100sIngestService {
         error instanceof DeviceNotFoundError ||
         error instanceof DeviceImeiMissingError
       ) {
+        // Al reprocesar, un equipo sin alta se queda en espera (no se cuenta otra vez).
+        if (opts.historico) throw error;
         await this.huerfanos.registrar({
           protocol: 'fa100s',
           deviceId: imeiKey,
@@ -59,6 +62,7 @@ export class Fa100sIngestService {
           routingKey,
           lat: envelope.payload?.Lat,
           lng: envelope.payload?.Lng,
+          envelope,
         });
         return {};
       }
@@ -72,6 +76,7 @@ export class Fa100sIngestService {
       deviceId: envelope.deviceId,
       routingKey,
       imei,
+      historico: opts.historico,
       idTipoDispositivo,
       idInstalacion,
       estatusDispositivo,

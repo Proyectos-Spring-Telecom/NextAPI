@@ -6,6 +6,7 @@ import {
   DeviceNotFoundError,
 } from '../shared/device-lookup.service';
 import { PosicionIngestService } from '../shared/posicion-ingest.service';
+import { IngestOpciones } from '../shared/posicion-ingest.types';
 import { TelemetriaHuerfanosService } from 'src/telemetria-huerfanos/telemetria-huerfanos.service';
 import {
   estadoJimi,
@@ -37,6 +38,7 @@ export class JimiIngestService {
   async handleEnvelope(
     envelope: JimiTelemetryEnvelope,
     routingKey: string,
+    opts: IngestOpciones = {},
   ): Promise<{ posicionId?: number; duplicate?: boolean; audited?: boolean }> {
     const imeiKey = resolveJimiImei(envelope);
 
@@ -53,6 +55,8 @@ export class JimiIngestService {
         error instanceof DeviceNotFoundError ||
         error instanceof DeviceImeiMissingError
       ) {
+        // Al reprocesar, un equipo sin alta se queda en espera (no se cuenta otra vez).
+        if (opts.historico) throw error;
         await this.huerfanos.registrar({
           protocol: 'jimi',
           deviceId: imeiKey,
@@ -61,6 +65,7 @@ export class JimiIngestService {
           routingKey,
           lat: envelope.payload?.Lat,
           lng: envelope.payload?.Lng,
+          envelope,
         });
         return {};
       }
@@ -75,6 +80,7 @@ export class JimiIngestService {
         deviceId: envelope.deviceId,
         routingKey,
         imei,
+        historico: opts.historico,
         idTipoDispositivo,
         idInstalacion,
         estatusDispositivo,
@@ -91,6 +97,7 @@ export class JimiIngestService {
         deviceId: envelope.deviceId,
         routingKey,
         imei,
+        historico: opts.historico,
         idTipoDispositivo,
         idInstalacion,
         estatusDispositivo,
@@ -110,6 +117,7 @@ export class JimiIngestService {
       deviceId: envelope.deviceId,
       routingKey,
       imei,
+      historico: opts.historico,
       idTipoDispositivo,
       idInstalacion,
       estatusDispositivo,

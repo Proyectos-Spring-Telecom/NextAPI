@@ -384,6 +384,7 @@ Patrón NextAPI en catálogos/productos: módulo padre + submódulos + registry 
 | `CONSUMER_WATCHDOG_MINUTES` | Reconexión preventiva por inactividad |
 | `QUEUE_IDLE_WARN_SECONDS` | Umbral idle y ventana de fallos/DLQ en `/health/rabbitmq/queues` (default 900) |
 | `DEVICE_LOOKUP_CACHE_TTL_SEC` | Cache del lookup de dispositivos en ingest |
+| `TELEMETRY_PENDIENTE_DIAS`, `…_INTERVAL_SEC`, `…_ENABLED` | Recorrido previo al alta: mensajes de equipos sin alta en `TelemetryPendiente` (15 días) que pasan a Posiciones al darlos de alta |
 | `TRACKCAM_GATEWAY_URL` | Proxy foto/video |
 | `TRACKCAM_WEBHOOK_URL` | Webhook Trackcam |
 | `WEBHOOK_SUBSCRIBERS` | Destinos genéricos (Shift, …) |

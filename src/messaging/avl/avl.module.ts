@@ -6,10 +6,12 @@ import { PhoneModule } from '../phone/phone.module';
 import { JimiModule } from '../jimi/jimi.module';
 import { Jt808Module } from '../jt808/jt808.module';
 import { AvlEventsConsumer } from './avl-events.consumer';
+import { MessagingSharedModule } from '../shared/shared.module';
+import { TelemetriaPendienteScheduler } from '../pendiente/telemetria-pendiente.scheduler';
 
 @Module({
-  imports: [Jt808Module, JimiModule, Fa100sModule, PhoneModule, SuntechModule, RabbitMqMetricsModule],
-  providers: [AvlEventsConsumer],
+  imports: [Jt808Module, JimiModule, Fa100sModule, PhoneModule, SuntechModule, RabbitMqMetricsModule, MessagingSharedModule],
+  providers: [AvlEventsConsumer, TelemetriaPendienteScheduler],
   exports: [AvlEventsConsumer],
 })
 export class AvlModule {}

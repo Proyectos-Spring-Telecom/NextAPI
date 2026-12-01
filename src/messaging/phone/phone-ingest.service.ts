@@ -6,7 +6,7 @@ import {
   DeviceNotFoundError,
 } from '../shared/device-lookup.service';
 import { PosicionIngestService } from '../shared/posicion-ingest.service';
-import { PosicionIngestResult } from '../shared/posicion-ingest.types';
+import { IngestOpciones, PosicionIngestResult } from '../shared/posicion-ingest.types';
 import { TelemetriaHuerfanosService } from 'src/telemetria-huerfanos/telemetria-huerfanos.service';
 import { extractPhoneAudit, mapPhoneToPosicion, resolvePhoneImei } from './phone-envelope.mapper';
 import { PhoneTelemetryEnvelope } from './phone.types';
@@ -23,7 +23,9 @@ export class PhoneIngestService {
     private readonly huerfanos: TelemetriaHuerfanosService,
   ) {}
 
-  async handleEnvelope(envelope: PhoneTelemetryEnvelope, routingKey: string): Promise<PosicionIngestResult> {
+  async handleEnvelope(envelope: PhoneTelemetryEnvelope, routingKey: string,
+    opts: IngestOpciones = {},
+  ): Promise<PosicionIngestResult> {
     const imeiKey = resolvePhoneImei(envelope);
 
     let imei: string;
@@ -39,6 +41,8 @@ export class PhoneIngestService {
         error instanceof DeviceNotFoundError ||
         error instanceof DeviceImeiMissingError
       ) {
+        // Al reprocesar, un equipo sin alta se queda en espera (no se cuenta otra vez).
+        if (opts.historico) throw error;
         await this.huerfanos.registrar({
           protocol: 'phone',
           deviceId: imeiKey,
@@ -46,6 +50,7 @@ export class PhoneIngestService {
           routingKey,
           lat: envelope.payload?.Lat,
           lng: envelope.payload?.Lng,
+          envelope,
         });
         return {};
       }
@@ -59,6 +64,7 @@ export class PhoneIngestService {
       deviceId: envelope.deviceId,
       routingKey,
       imei,
+      historico: opts.historico,
       idTipoDispositivo,
       idInstalacion,
       estatusDispositivo,

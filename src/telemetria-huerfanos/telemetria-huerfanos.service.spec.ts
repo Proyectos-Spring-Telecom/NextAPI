@@ -55,4 +55,49 @@ describe('TelemetriaHuerfanosService.registrar', () => {
     await crear(query).registrar({ protocol: 'axpro', deviceId: '  ', motivo: 'no_registrado' });
     expect(query).not.toHaveBeenCalled();
   });
+
+  it('equipo sin alta con su mensaje → lo guarda en espera para el alta', async () => {
+    const query = jest.fn().mockResolvedValue({ affectedRows: 1 });
+    const envelope = { eventId: 'ev-1', protocol: 'fa100s', kind: 'position', payload: { Lat: 18.9 } };
+    await crear(query).registrar({
+      protocol: 'fa100s',
+      deviceId: '868017036944515',
+      motivo: 'no_registrado',
+      routingKey: 'fa100s.position',
+      envelope,
+    });
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(String(query.mock.calls[1][0])).toContain('INSERT IGNORE INTO TelemetryPendiente');
+    expect(query.mock.calls[1][1]).toEqual([
+      'fa100s',
+      '868017036944515',
+      'ev-1',
+      'fa100s.position',
+      JSON.stringify(envelope),
+    ]);
+  });
+
+  it('no guarda en espera: sin IMEI, paneles o mensaje sin eventId', async () => {
+    const query = jest.fn().mockResolvedValue({ affectedRows: 1 });
+    const svc = crear(query);
+    await svc.registrar({ protocol: 'jimi', deviceId: '1', motivo: 'sin_imei', envelope: { eventId: 'a' } });
+    await svc.registrar({ protocol: 'axpro', deviceId: '2', motivo: 'no_registrado', envelope: { eventId: 'b' } });
+    await svc.registrar({ protocol: 'jimi', deviceId: '3', motivo: 'no_registrado', envelope: {} });
+    expect(query).toHaveBeenCalledTimes(3);
+  });
+
+  it('si falla el guardado en espera, el equipo sí queda contado', async () => {
+    const query = jest
+      .fn()
+      .mockResolvedValueOnce({ affectedRows: 1 })
+      .mockRejectedValueOnce(new Error('ER_NO_SUCH_TABLE'));
+    await expect(
+      crear(query).registrar({
+        protocol: 'legado',
+        deviceId: '359339075801411',
+        motivo: 'no_registrado',
+        envelope: { eventId: 'x' },
+      }),
+    ).resolves.toEqual({ nuevo: true });
+  });
 });

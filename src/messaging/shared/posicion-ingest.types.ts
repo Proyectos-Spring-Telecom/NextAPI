@@ -41,6 +41,13 @@ export interface PosicionIngestBase {
   estatusDispositivo?: number | null;
   /** JSON de auditoría → TelemetryIngestLog.PayloadJson */
   auditPayload?: unknown;
+  /**
+   * Mensaje atrasado que llegó cuando el equipo aún no tenía alta y se
+   * guarda al darlo de alta (telemetria-huerfanos/telemetria-pendiente).
+   * Va a Posiciones, pero no abre incidentes ni avisa geocercas/puntos de
+   * interés: pasó hace horas y nadie lo puede atender ya.
+   */
+  historico?: boolean;
 }
 
 export interface PosicionIngestAlarmRequest extends PosicionIngestBase {
@@ -69,3 +76,9 @@ export type PosicionIngestResult = {
   duplicate?: boolean;
   audited?: boolean;
 };
+
+/** Opciones del ingest de cada protocolo. */
+export interface IngestOpciones {
+  /** Reproceso de un mensaje guardado mientras el equipo no tenía alta. */
+  historico?: boolean;
+}

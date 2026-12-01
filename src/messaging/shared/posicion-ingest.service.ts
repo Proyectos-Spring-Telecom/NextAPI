@@ -118,6 +118,7 @@ export class PosicionIngestService {
 
     if (
       !result.duplicate &&
+      !req.historico &&
       esEstadoAlertaConsola(req.alerta.estado) &&
       (req.idInstalacion != null ||
         (await this.instalacionActiva(this.dataSource.manager, req.imei)))
@@ -194,6 +195,7 @@ export class PosicionIngestService {
 
     if (!result.duplicate && result.posicionId != null) {
       void this.monitoreoGateway.notificarImei(req.imei);
+      if (req.historico) return result;
       if (req.idInstalacion != null) {
         // Llegada/salida de puntos de interés y entrada/salida de geocercas
         // ligadas: fuera de la transacción y sin esperar.
@@ -278,7 +280,7 @@ export class PosicionIngestService {
       void this.monitoreoGateway.notificarImei(req.imei);
       const antes = original.fuentePosicion != null ? Number(original.fuentePosicion) : null;
       const ahora = req.posicion.fuentePosicion ?? FuentePosicion.GPS;
-      if ((antes === FuentePosicion.WIFI || antes === FuentePosicion.ANTENA) && ahora === FuentePosicion.GPS) {
+      if (!req.historico && (antes === FuentePosicion.WIFI || antes === FuentePosicion.ANTENA) && ahora === FuentePosicion.GPS) {
         void this.incidentesAuto.ubicacionGpsDeAlerta(Number(original.id));
       }
     }

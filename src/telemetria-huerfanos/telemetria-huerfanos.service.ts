@@ -14,7 +14,20 @@ export interface RegistrarHuerfanoRequest {
   routingKey?: string | null;
   lat?: number | null;
   lng?: number | null;
+  /**
+   * Mensaje completo (envelope del socket). Con motivo no_registrado y un
+   * protocolo de posiciones se guarda en TelemetryPendiente para pasarlo a
+   * Posiciones cuando el equipo se dé de alta (telemetria-pendiente.scheduler).
+   */
+  envelope?: { eventId?: string } | null;
 }
+
+/** Protocolos cuyo mensaje guardado sabe reprocesar telemetria-pendiente.scheduler. */
+export const PROTOCOLOS_PENDIENTE: readonly string[] = ['fa100s', 'jimi', 'phone', 'suntech', 'legado'];
+
+const PENDIENTE_SQL = `
+INSERT IGNORE INTO TelemetryPendiente (Protocol, DeviceId, EventId, RoutingKey, Envelope, Recibido)
+VALUES (?, ?, ?, ?, ?, NOW())`;
 
 const UPSERT_SQL = `
 INSERT INTO TelemetryHuerfanos
@@ -68,12 +81,41 @@ export class TelemetriaHuerfanosService {
           `Equipo sin alta (repite): protocol=${req.protocol} deviceId=${deviceId}`,
         );
       }
+      await this.guardarPendiente(req, deviceId);
       return { nuevo };
     } catch (error) {
       this.logger.error(
         `No se pudo registrar equipo sin alta protocol=${req.protocol} deviceId=${deviceId}: ${(error as Error)?.message}`,
       );
       return { nuevo: false };
+    }
+  }
+
+  /**
+   * El mensaje completo, para no perder el recorrido de un equipo que transmite
+   * antes de su alta. Un eventId repetido (reentrega de RabbitMQ) se ignora.
+   */
+  private async guardarPendiente(req: RegistrarHuerfanoRequest, deviceId: string): Promise<void> {
+    const eventId = String(req.envelope?.eventId ?? '').trim();
+    if (
+      req.motivo !== 'no_registrado' ||
+      !eventId ||
+      !PROTOCOLOS_PENDIENTE.includes(req.protocol)
+    ) {
+      return;
+    }
+    try {
+      await this.dataSource.query(PENDIENTE_SQL, [
+        req.protocol,
+        deviceId,
+        eventId.slice(0, 128),
+        req.routingKey ?? null,
+        JSON.stringify(req.envelope),
+      ]);
+    } catch (error) {
+      this.logger.error(
+        `No se pudo guardar en espera el mensaje de protocol=${req.protocol} deviceId=${deviceId}: ${(error as Error)?.message}`,
+      );
     }
   }
 

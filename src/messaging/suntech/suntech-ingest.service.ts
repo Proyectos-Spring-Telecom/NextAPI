@@ -6,7 +6,7 @@ import {
   DeviceNotFoundError,
 } from '../shared/device-lookup.service';
 import { PosicionIngestService } from '../shared/posicion-ingest.service';
-import { PosicionIngestResult } from '../shared/posicion-ingest.types';
+import { IngestOpciones, PosicionIngestResult } from '../shared/posicion-ingest.types';
 import { TelemetriaHuerfanosService } from 'src/telemetria-huerfanos/telemetria-huerfanos.service';
 import { parseFechaHoraPared } from '../shared/fecha-hora-pared.util';
 import { extractSuntechAudit, extractSuntechMedia, mapSuntechToPosicion, resolveSuntechImei } from './suntech-envelope.mapper';
@@ -28,7 +28,9 @@ export class SuntechIngestService {
     private readonly huerfanos: TelemetriaHuerfanosService,
   ) {}
 
-  async handleEnvelope(envelope: SuntechTelemetryEnvelope, routingKey: string): Promise<PosicionIngestResult> {
+  async handleEnvelope(envelope: SuntechTelemetryEnvelope, routingKey: string,
+    opts: IngestOpciones = {},
+  ): Promise<PosicionIngestResult> {
     const imeiKey = resolveSuntechImei(envelope);
 
     let imei: string;
@@ -44,6 +46,8 @@ export class SuntechIngestService {
         error instanceof DeviceNotFoundError ||
         error instanceof DeviceImeiMissingError
       ) {
+        // Al reprocesar, un equipo sin alta se queda en espera (no se cuenta otra vez).
+        if (opts.historico) throw error;
         await this.huerfanos.registrar({
           protocol: envelope.protocol,
           deviceId: imeiKey,
@@ -51,6 +55,7 @@ export class SuntechIngestService {
           routingKey,
           lat: envelope.payload?.Lat,
           lng: envelope.payload?.Lng,
+          envelope,
         });
         return {};
       }
@@ -64,6 +69,7 @@ export class SuntechIngestService {
       deviceId: envelope.deviceId,
       routingKey,
       imei,
+      historico: opts.historico,
       idTipoDispositivo,
       idInstalacion,
       estatusDispositivo,
