@@ -83,6 +83,11 @@ export class ComandosAcksConsumer {
     if ((estado === 'confirmado' || estado === 'fallido') && comando.protocolo === 'jt808' && resultado) {
       await this.guardarLectura(Number(comando.idDispositivo), resultado);
     }
+    // Paro de motor: el estado cambia al confirmar, sin esperar la siguiente posición
+    // (un Suntech estacionado reporta cada 2 h). Antes de notificar: el front vuelve a pedir GET …/paro.
+    if (estado === 'confirmado' && comando.protocolo === 'suntech' && comando.tipo === 'PARO' && resultado) {
+      await this.guardarEstadoParo(String(equipo.imei ?? ''), resultado, at);
+    }
     await this.notificar(idComando);
     return 'aplicado';
   }
@@ -109,6 +114,24 @@ export class ComandosAcksConsumer {
       );
     } catch (error) {
       this.logger.warn(`comando ${idComando}: no se pudo notificar: ${(error as Error)?.message}`);
+    }
+  }
+
+  /** Mismo criterio que la ingesta (ParoEstadoService): la fecha solo avanza si el valor cambia. Nunca falla el ack. */
+  private async guardarEstadoParo(imei: string, resultado: Record<string, unknown>, at: Date): Promise<void> {
+    const salida = typeof resultado.salida1 === 'boolean' ? resultado.salida1 : typeof resultado.paro === 'boolean' ? resultado.paro : null;
+    if (!imei || salida == null) return;
+    try {
+      await this.comandosRepo.query(
+        `INSERT INTO ParoMotorEstado (Imei, Activo, FechaHora, FechaActualizacion) VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           FechaHora = IF(VALUES(Activo) <> Activo AND VALUES(FechaHora) >= FechaHora, VALUES(FechaHora), FechaHora),
+           Activo = IF(FechaHora = VALUES(FechaHora), VALUES(Activo), Activo),
+           FechaActualizacion = VALUES(FechaActualizacion)`,
+        [imei, salida ? 1 : 0, at, nowMexicoCityAsUtcDate()],
+      );
+    } catch (error) {
+      this.logger.warn(`estado del paro de ${imei} sin guardar: ${(error as Error)?.message}`);
     }
   }
 

@@ -621,7 +621,7 @@ Solo instalaciones activas de un AVL (tipo 3) de marca **Suntech** (`CatMarcas.N
 | `POST /instalaciones/:id/paro` | 1–5 | `{ accion: activar \| quitar, motivo (5–255), confirmarEnMovimiento? }` → `data.comando`, `data.venceEnMinutos`. Vence en `PARO_MOTOR_VIGENCIA_MIN` (10). Activar con la última posición (de hace ≤ 15 min) arriba de `PARO_MOTOR_VELOCIDAD_MAX_KMH` (20) → **409** `codigo: EN_MOVIMIENTO` salvo `confirmarEnMovimiento: true` |
 | `GET /instalaciones/:id/paro` | 1–5 | `data.paro` = `{ activo, desde, actualizado }` según la salida 1 que reporta el equipo (también los paros por SMS), o null; `data.comandos` = últimos 50 con estatus, `accion`, `motivo`, `usuario`, `enMovimiento` |
 
-- Tablas: `ParoMotorSolicitudes` (usuario, motivo, si fue en movimiento) y `ParoMotorEstado` (por IMEI: la ingesta Suntech la actualiza con el campo `Paro` de cada posición, solo cuando cambia). `deploy/sql/ParoMotor.sql`.
+- Tablas: `ParoMotorSolicitudes` (usuario, motivo, si fue en movimiento) y `ParoMotorEstado` (por IMEI: la ingesta Suntech la actualiza con el campo `Paro` de cada posición, solo cuando cambia, y el ack `confirmado` de un PARO al momento). `deploy/sql/ParoMotor.sql`.
 - Avance: el mismo de todos los comandos (`comando:actualizacion` en `/monitoreo`).
 
  (`/ordenes-servicio`)
