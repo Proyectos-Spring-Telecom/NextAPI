@@ -75,7 +75,9 @@ export function mapSuntechToPosicion(imei: string, p: SuntechPayload): Partial<P
     velocidad: n(p.Velocidad) ?? 0,
     direccion: n(p.Direccion) ?? 0,
     odometro: n(p.Odometro),
-    ignicion: p.Ignicion ?? 0,
+    // Sin dato (p. ej. la posición de la foto de un Syrus): NULL, y trg_pos_before_ins
+    // hereda la del evento 1/2 o la de UltimaPosicion. Con 0 se veía "Apagado" en movimiento.
+    ignicion: p.Ignicion ?? null,
     alarma1: p.Alarma1 ?? null,
     alarma2: null,
     energia: null,

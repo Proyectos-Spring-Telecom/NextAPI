@@ -57,6 +57,15 @@ const legado = JSON.parse(
   readFileSync(join(__dirname, 'legado-syrus.fixture.json'), 'utf8'),
 ) as SuntechTelemetryEnvelope[];
 
+describe('ignición sin dato', () => {
+  it('llega NULL a Posiciones para que el trigger herede la anterior (no 0 = Apagado)', () => {
+    const p = { ...stt.payload, Ignicion: null } as SuntechTelemetryEnvelope['payload'];
+    expect(mapSuntechToPosicion('2300000858', p).ignicion).toBeNull();
+    expect(mapSuntechToPosicion('2300000858', { ...p, Ignicion: 1 }).ignicion).toBe(1);
+    expect(mapSuntechToPosicion('2300000858', { ...p, Ignicion: 0 }).ignicion).toBe(0);
+  });
+});
+
 describe('legado envelope (springLegado: Syrus, Stepp, Hope ZX)', () => {
   it('mismo contrato que suntech, conserva el protocolo', () => {
     const [pos, alarma] = legado.map((e) => assertSuntechEnvelope(e));
