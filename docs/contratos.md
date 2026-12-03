@@ -612,7 +612,19 @@ El teléfono es un dispositivo tipo **Teléfono** (`CatTipoDispositivo.Id = 4`) 
 - NextAPI llama al socket por `TRACKPHONE_URL` (`/webhooks/next`, síncrono) con la firma HMAC del webhook de TrackCam y `TRACKPHONE_WEBHOOK_SECRET`.
 - Ingesta y validez de cada posición: §12.1 (Teléfonos).
 
-### 14.1 Órdenes de servicio (`/ordenes-servicio`)
+### 14.4 Paro de motor de los rastreadores Suntech (03/12/2026)
+
+Solo instalaciones activas de un AVL (tipo 3) de marca **Suntech** (`CatMarcas.Nombre`). NextAPI manda `tipo: PARO`, `contenido: PARO,1` (activar) o `PARO,0` (quitar) por `telemetry.commands.suntech`; springSuntech lo traduce a la salida 1 del equipo (universal `CMD;<DEV>;04;01|02`, ST300 y ST210 `Enable1|Disable1`) y confirma con la respuesta del equipo (`resultado: { paro, salida1 }`).
+
+| Ruta | Roles | Qué hace |
+|---|---|---|
+| `POST /instalaciones/:id/paro` | 1–5 | `{ accion: activar \| quitar, motivo (5–255), confirmarEnMovimiento? }` → `data.comando`, `data.venceEnMinutos`. Vence en `PARO_MOTOR_VIGENCIA_MIN` (10). Activar con la última posición (de hace ≤ 15 min) arriba de `PARO_MOTOR_VELOCIDAD_MAX_KMH` (20) → **409** `codigo: EN_MOVIMIENTO` salvo `confirmarEnMovimiento: true` |
+| `GET /instalaciones/:id/paro` | 1–5 | `data.paro` = `{ activo, desde, actualizado }` según la salida 1 que reporta el equipo (también los paros por SMS), o null; `data.comandos` = últimos 50 con estatus, `accion`, `motivo`, `usuario`, `enMovimiento` |
+
+- Tablas: `ParoMotorSolicitudes` (usuario, motivo, si fue en movimiento) y `ParoMotorEstado` (por IMEI: la ingesta Suntech la actualiza con el campo `Paro` de cada posición, solo cuando cambia). `deploy/sql/ParoMotor.sql`.
+- Avance: el mismo de todos los comandos (`comando:actualizacion` en `/monitoreo`).
+
+ (`/ordenes-servicio`)
 
 Evidencia de cada visita del técnico, ligada a Instalaciones. DDL y catálogo inicial: `deploy/sql/OrdenesServicio.sql`. Reglas puras: `src/ordenes-servicio/ordenes-servicio.reglas.ts`. Especificación completa (ejemplos, errores, despliegue): [ordenes-servicio.md](ordenes-servicio.md).
 
@@ -721,6 +733,8 @@ Validadas con Joi en `app.module.ts`.
 | `TELEMETRY_PENDIENTE_DIAS` | No (15) | Días que se guardan los mensajes de un equipo sin alta (`TelemetryPendiente`) para pasarlos a Posiciones al darlo de alta |
 | `TELEMETRY_PENDIENTE_INTERVAL_SEC` | No (300) | Cada cuánto se buscan equipos recién dados de alta con mensajes en espera |
 | `TELEMETRY_PENDIENTE_ENABLED` | No (true) | `false` apaga el paso a Posiciones (los mensajes se siguen guardando) |
+| `PARO_MOTOR_VIGENCIA_MIN` | No (10) | Minutos que espera un paro de motor (Suntech) a que el equipo se conecte; después vence (§14.4) |
+| `PARO_MOTOR_VELOCIDAD_MAX_KMH` | No (20) | Arriba de esta velocidad (última posición de hace ≤ 15 min), activar el paro pide `confirmarEnMovimiento` |
 
 No hay plantilla en el repositorio (`.env.example` está en `.gitignore`): usar la tabla de variables de esta sección.
 

@@ -8,12 +8,14 @@ import { TrackCamComandosService } from './trackcam-comandos.service';
 import { TrackCamComandosController } from './trackcam-comandos.controller';
 import { TelefonoComandosService } from './telefono-comandos.service';
 import { TelefonoComandosController } from './telefono-comandos.controller';
+import { ParoMotorService } from './paro-motor.service';
+import { ParoMotorController } from './paro-motor.controller';
 
 /** Comandos de Next a los equipos (docs/motor-activos.md §8). */
 @Module({
   imports: [RabbitMqModule, TenantFilterModule],
-  controllers: [RelojComandosController, TrackCamComandosController, TelefonoComandosController],
-  providers: [ComandosService, RelojComandosService, TrackCamComandosService, TelefonoComandosService],
+  controllers: [RelojComandosController, TrackCamComandosController, TelefonoComandosController, ParoMotorController],
+  providers: [ComandosService, RelojComandosService, TrackCamComandosService, TelefonoComandosService, ParoMotorService],
   exports: [ComandosService, RelojComandosService],
 })
 export class ComandosModule {}

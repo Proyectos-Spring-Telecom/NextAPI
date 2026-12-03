@@ -33,6 +33,8 @@ export interface SuntechPayload {
   Foto3?: string | null;
   /** Número de foto del equipo (PS00 del Syrus) → Fotos.IdFoto. */
   IdFoto?: number | null;
+  /** Salida 1 de los Suntech = paro de motor: 1 activo, 0 libre (springSuntech; null si la trama no la trae). */
+  Paro?: number | null;
   positionValid?: boolean;
   FuentePosicion?: number | null;
   RadioM?: number | null;

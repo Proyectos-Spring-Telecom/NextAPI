@@ -11,6 +11,7 @@ import { TelemetriaHuerfanosService } from 'src/telemetria-huerfanos/telemetria-
 import { parseFechaHoraPared } from '../shared/fecha-hora-pared.util';
 import { extractSuntechAudit, extractSuntechMedia, mapSuntechToPosicion, resolveSuntechImei } from './suntech-envelope.mapper';
 import { SuntechTelemetryEnvelope } from './suntech.types';
+import { ParoEstadoService } from './paro-estado.service';
 
 /**
  * Adapter Suntech (springSuntech) → PosicionIngestService. Lookup por
@@ -26,6 +27,7 @@ export class SuntechIngestService {
     private readonly deviceLookup: DeviceLookupService,
     private readonly posicionIngest: PosicionIngestService,
     private readonly huerfanos: TelemetriaHuerfanosService,
+    private readonly paroEstado: ParoEstadoService,
   ) {}
 
   async handleEnvelope(envelope: SuntechTelemetryEnvelope, routingKey: string,
@@ -91,10 +93,15 @@ export class SuntechIngestService {
       return this.posicionIngest.ingestAlarm(base);
     }
 
-    return this.posicionIngest.ingestPosition({
+    const result = await this.posicionIngest.ingestPosition({
       ...base,
       posicion: mapSuntechToPosicion(imei, envelope.payload),
       media: extractSuntechMedia(envelope.payload),
     });
+    // Paro de motor (salida 1): solo lo vivo; un recorrido previo al alta no lo toca.
+    if (!opts.historico && envelope.payload?.Paro != null) {
+      await this.paroEstado.registrar(imei, envelope.payload.Paro, parseFechaHoraPared(String(envelope.payload.FechaHora)));
+    }
+    return result;
   }
 }

@@ -928,3 +928,24 @@ Con lotes de 50 cada minuto, un aviso de 300 usuarios son 6 correos y tarda unos
 - Esas posiciones se siguen guardando y se ven en el mapa y en el histórico con su estado.
 - El incidente de falta de energía que estaba abierto se cierra a mano como cualquier otro.
 - **El front no tiene que cambiar nada;** si tenía botones o filtros para 3, 9, 10 u 11 en Consola, ya no van a traer incidentes nuevos.
+
+## 37. Paro de motor de los Suntech desde Next (03/12/2026)
+
+Hasta hoy el paro se mandaba por SMS desde fuera de Next. Ahora se manda desde la ficha del vehículo para los rastreadores **Suntech** (la mayoría de la flota AVL: ST4315, ST4315B, ST3340, ST4345, ST210…). Los Syrus y Stepp todavía no.
+
+### Botones (roles 1–5; nunca el cliente)
+
+- En la ficha de la instalación, **"Activar paro"** y **"Quitar paro"**. Mostrarlos solo si `GET /instalaciones/:id/paro` responde 200 (si el equipo no es Suntech responde 400: ocultar la sección).
+- Cada botón abre un diálogo de confirmación con **motivo obligatorio** (5 a 255 caracteres, p. ej. "Robo reportado por el cliente, folio 1234") y el texto: *"El motor del vehículo se va a cortar. ¿Continuar?"* (o *"…se va a liberar…"*).
+- `POST /instalaciones/:id/paro` con `{ accion: 'activar' | 'quitar', motivo }`.
+- **Si responde 409 con `codigo: 'EN_MOVIMIENTO'`:** el vehículo va arriba de 20 km/h. Mostrar el `message` (trae la velocidad) y un segundo botón de confirmación ("Activar de todos modos"); si lo acepta, repetir el POST con `confirmarEnMovimiento: true`. Queda registrado.
+
+### Estado y seguimiento
+
+- `GET /instalaciones/:id/paro`:
+  - `data.paro`: `{ activo, desde, actualizado }`. Es lo que **reporta el equipo** en su salida 1, así que también refleja los paros mandados por SMS. `null` = el equipo aún no lo reporta: mostrar "Sin dato".
+  - Con `activo: true`, mostrar en la ficha (y si se puede en el mapa) un distintivo rojo **"Paro activo desde …"**.
+  - `data.comandos`: los últimos 50, con `estatus`, `accion`, `motivo`, `usuario`, `enMovimiento` y las fechas de siempre.
+- El avance llega por Socket.IO como el de los comandos del reloj (§25): `comando:actualizacion` en `/monitoreo`. Al llegar `confirmado` o `fallido`, volver a pedir `GET …/paro`.
+- Estatus: `pendiente`/`publicado` → `recibido` → `enviado` → **`confirmado`** (el equipo lo aplicó; `resultado.salida1` dice cómo quedó la salida). `fallido` trae el motivo en `detalle` (p. ej. "La salida 1 del equipo no está configurada"). **`vencido`**: el equipo no se conectó en 10 minutos; mostrar "No llegó al equipo: está apagado o sin señal" y dejar reintentar.
+

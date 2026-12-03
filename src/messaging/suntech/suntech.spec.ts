@@ -78,7 +78,8 @@ describe('SuntechIngestService', () => {
     ingestSinUbicacion: jest.fn().mockResolvedValue({}),
   };
   const huerfanos = { registrar: jest.fn().mockResolvedValue(undefined) };
-  const service = new SuntechIngestService(lookup as never, ingest as never, huerfanos as never);
+  const paroEstado = { registrar: jest.fn().mockResolvedValue(undefined) };
+  const service = new SuntechIngestService(lookup as never, ingest as never, huerfanos as never, paroEstado as never);
 
   beforeEach(() => jest.clearAllMocks());
 
@@ -106,6 +107,16 @@ describe('SuntechIngestService', () => {
     expect(ingest.ingestSinUbicacion).toHaveBeenCalledWith(
       expect.objectContaining({ alerta: expect.objectContaining({ estado: 2, idEvento: 5 }) }),
     );
+  });
+
+  it('Paro de la posición → estado del paro; el recorrido previo al alta no lo toca', async () => {
+    const conParo = { ...stt, payload: { ...stt.payload, Paro: 1 } } as SuntechTelemetryEnvelope;
+    await service.handleEnvelope(conParo, 'suntech.position');
+    expect(paroEstado.registrar).toHaveBeenCalledWith('2300000858', 1, expect.any(Date));
+    jest.clearAllMocks();
+    await service.handleEnvelope(conParo, 'suntech.position', { historico: true });
+    await service.handleEnvelope(stt, 'suntech.position');
+    expect(paroEstado.registrar).not.toHaveBeenCalled();
   });
 
   it('equipo sin alta → huérfano con protocolo suntech', async () => {
