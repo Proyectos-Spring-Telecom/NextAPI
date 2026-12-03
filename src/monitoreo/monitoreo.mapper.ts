@@ -112,6 +112,15 @@ type MonitoreoBase = {
    * (episodio abierto de `monitoreo:sin-reporte`); null si está al corriente o no aplica.
    */
   sinReporteDesde: string | null;
+  /**
+   * Alerta atendida (AlertasAtendidasService, después del mapeo): true solo si la
+   * alerta actual ya se atendió (incidente cerrado o Enterado de su episodio).
+   */
+  alertaAtendida?: boolean;
+  alertaAtendidaEn?: string | null;
+  idIncidenteAlerta?: number | null;
+  alertaAtendidaPor?: string | null;
+  alertaComentario?: string | null;
 };
 
 export type MonitoreoVehiculoItem = MonitoreoBase &

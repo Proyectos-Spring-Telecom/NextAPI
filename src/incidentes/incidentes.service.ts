@@ -153,6 +153,8 @@ export class IncidentesService {
       const [plano] = await this.mapConUnidad([entity]);
       const idInstalacion = plano?.idInstalacion ?? null;
       const idCliente = Number(entity.idCliente);
+      // Header de Monitoreo: al cerrar, la alerta deja de contar si es la actual; al reabrir, vuelve.
+      if (cambio === 'cerrado' || cambio === 'reabierto') void this.monitoreoGateway?.notificarAlertaAtendida(idInstalacion);
       if (cambio === 'cerrado') {
         this.monitoreoGateway?.emitConsolaIncidenteCerrado({
           idIncidente: Number(entity.id),

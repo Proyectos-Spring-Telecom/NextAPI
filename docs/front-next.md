@@ -949,3 +949,49 @@ Hasta hoy el paro se mandaba por SMS desde fuera de Next. Ahora se manda desde l
 - El avance llega por Socket.IO como el de los comandos del reloj (§25): `comando:actualizacion` en `/monitoreo`. Al llegar `confirmado` o `fallido`, volver a pedir `GET …/paro`.
 - Estatus: `pendiente`/`publicado` → `recibido` → `enviado` → **`confirmado`** (el equipo lo aplicó; `resultado.salida1` dice cómo quedó la salida). `fallido` trae el motivo en `detalle` (p. ej. "La salida 1 del equipo no está configurada"). **`vencido`**: el equipo no se conectó en 10 minutos; mostrar "No llegó al equipo: está apagado o sin señal" y dejar reintentar.
 
+## 38. Alertas atendidas: dejan de contar en el header sin perder las nuevas (03/12/2026)
+
+Respuesta a "Alertas atendidas: que dejen de contar en el header" (Lalo, 03/12). Cada ítem de `GET /monitoreo/list` y de `monitoreo:actualizacion` trae ahora:
+
+```json
+{ "alertaAtendida": true, "alertaAtendidaEn": "2026-11-30T14:31:51.000Z", "idIncidenteAlerta": 122,
+  "alertaAtendidaPor": null, "alertaComentario": null }
+```
+
+- **Regla del front:** no contar ni sonar en los botones del header (`flota[...]`, `panels`) los registros con `alertaAtendida === true`. Con `false`, `null` o sin el campo, se cuenta y suena como hoy. El producto sigue mostrando su estado real en el mapa, el detalle, Vehículos En Ruta y Consola.
+- `alertaAtendidaEn` va en el mismo formato que `fechaHora`.
+
+### Caso A: 2 (alerta primaria), 8 (fuera de geocerca) y pánico de panel
+
+- Se atiende **cerrando el incidente** en Consola. El reporte por correo solo se manda con el incidente cerrado, así que "cerrado o con correo" es lo mismo.
+- Es por episodio:
+  - **GPS:** el último incidente de esa alerta (mismo IMEI y estado, y mismo evento si es SOS, caída, colisión…) está cerrado y la unidad no salió del estado desde que empezó.
+  - **Panel:** el último incidente de pánico del panel está cerrado y se cerró después de su `ultimoEventoAlarma`.
+- Una alerta nueva abre otro incidente y vuelve a contar.
+- No hay botón nuevo en Monitoreo.
+
+### Caso B: 3, 9, 10 y 11 (no abren incidente)
+
+- Botón **"Enterado"** en las filas del modal de Batería Baja, Falta De Energía, Alerta Secundaria y Alertas (movimiento). Lleva confirmación (Swal) y comentario opcional (máx. 500). Con selección múltiple, va todo en una sola llamada.
+- `POST /monitoreo/alertas/enterado` (roles 1–5):
+
+  ```json
+  { "items": [{ "idInstalacion": 1234, "estado": 10 }], "comentario": "Se llamó al cliente, unidad en taller" }
+  ```
+
+  - Responde `data: [{ idInstalacion, estado, ok, motivo? }]`. Si la unidad ya cambió de estado, ese ítem regresa `ok: false` con el `motivo`: mostrarlo; la fila nueva sigue contando.
+  - El back resuelve el episodio y es idempotente.
+- **Pestaña "Revisadas"** en el mismo modal: las filas con `alertaAtendida === true`, con `alertaAtendidaPor`, `alertaAtendidaEn` y `alertaComentario`.
+- **Vuelve a contar** cuando la unidad sale del estado y vuelve a entrar, o cambia a otro estado de alerta.
+- El recordatorio (que vuelva a contar a las N horas del Enterado) está apagado. Se prende con `ALERTAS_REVISADAS_RECORDAR_HORAS` si operación lo pide.
+
+### Socket.IO (`/monitoreo`, mismas salas que `monitoreo:actualizacion`)
+
+- **`monitoreo:alerta-atendida`** → `{ idInstalacion, idTipoProducto, estado, idEventoAlarma, alertaAtendidaEn, idIncidenteAlerta, alertaAtendidaPor, alertaComentario }`. Sale al cerrar el incidente o al dar Enterado, **solo si es la alerta actual** de la instalación. Al recibirlo, marcar ese registro como atendido y quitarlo del contador.
+- Si se cierra un incidente viejo y la unidad ya tiene otra alerta, o si se reabre el incidente, llega el ítem por `monitoreo:actualizacion` con `alertaAtendida: false`: se vuelve a contar.
+- `consola:incidente-cerrado` sigue igual; no usarlo para el header, porque no dice si es la alerta actual.
+
+### Lo que no cambia
+
+Qué alertas abren incidente, la Consola, los seguimientos, los webhooks, `estado`, `Posiciones`, `UltimaPosicion` y los triggers. Las tarjetas al centro y el sonido de alertas nuevas siguen igual.
+

@@ -1,3 +1,4 @@
+import { AlertasAtendidasService } from './alertas-atendidas.service';
 import {
   BadRequestException,
   ForbiddenException,
@@ -5,6 +6,7 @@ import {
   Injectable,
   InternalServerErrorException,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, FindOptionsWhere, Repository, SelectQueryBuilder } from 'typeorm';
@@ -137,7 +139,21 @@ export class MonitoreoService {
     private readonly tenantFilter: TenantFilterService,
     private readonly trackcamGateway: TrackcamGatewayClient,
     private readonly tramos: TramosInstalacionService,
+    @Optional() private readonly atendidas?: AlertasAtendidasService,
   ) { }
+
+  /** "Enterado" de alertas 3/9/10/11 (Caso B). Cada instalación debe estar en el alcance del usuario. */
+  async alertasEnterado(alcance: UsuarioAlcance, items: Array<{ idInstalacion: number; estado: number }>, comentario: string | null) {
+    if (!this.atendidas) throw new InternalServerErrorException('Alertas atendidas no disponible');
+    return this.atendidas.enterado(items, comentario, Number(alcance.userId) || null, async (id) => {
+      await this.tenantFilter.assertInstalacionVisible(alcance, id);
+    });
+  }
+
+  /** Campos de alerta atendida (Caso A/B, docs/front-next.md §38); sin servicio, todo cuenta. */
+  private async conAtendidas<T extends MonitoreoPosicionItem>(items: T[]): Promise<T[]> {
+    return this.atendidas ? this.atendidas.marcar(items) : items;
+  }
 
   /**
    * Consola: filas de `UltimaPosicion` visibles según rol/tenant,
@@ -428,7 +444,7 @@ export class MonitoreoService {
       const rows = await qb.getRawMany<Record<string, unknown>>();
 
       return {
-        posicion: rows.map((row) => mapMonitoreoPosicionItem(row)),
+        posicion: await this.conAtendidas(rows.map((row) => mapMonitoreoPosicionItem(row))),
         'puntos-interes': puntosInteres,
       };
     } catch (error) {
@@ -789,7 +805,7 @@ export class MonitoreoService {
     const qb = this.createListadoQueryBuilder();
     qb.andWhere('i.id = :idInstalacion', { idInstalacion });
     const row = await qb.getRawOne<Record<string, unknown>>();
-    return row ? mapMonitoreoPosicionItem(row) : null;
+    return row ? (await this.conAtendidas([mapMonitoreoPosicionItem(row)]))[0] : null;
   }
 
   async obtenerPorDispositivo(
@@ -798,14 +814,14 @@ export class MonitoreoService {
     const qb = this.createListadoQueryBuilder();
     qb.andWhere('d.id = :idDispositivo', { idDispositivo });
     const row = await qb.getRawOne<Record<string, unknown>>();
-    return row ? mapMonitoreoPosicionItem(row) : null;
+    return row ? (await this.conAtendidas([mapMonitoreoPosicionItem(row)]))[0] : null;
   }
 
   async obtenerPorImei(imei: string): Promise<MonitoreoPosicionItem | null> {
     const qb = this.createListadoQueryBuilder();
     qb.andWhere('d.imei = :imei', { imei });
     const row = await qb.getRawOne<Record<string, unknown>>();
-    return row ? mapMonitoreoPosicionItem(row) : null;
+    return row ? (await this.conAtendidas([mapMonitoreoPosicionItem(row)]))[0] : null;
   }
 
   private async cargarContextoInstalacion(

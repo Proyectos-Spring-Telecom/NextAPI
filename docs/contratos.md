@@ -346,6 +346,14 @@ Timeout: **90 s** (1 canal) / **150 s** (multi).
 
 ---
 
+### 11.x Alertas atendidas (03/12/2026)
+
+- `GET /monitoreo/list` y `monitoreo:actualizacion` agregan `alertaAtendida` (true solo si la alerta actual ya se atendió), `alertaAtendidaEn`, `idIncidenteAlerta`, `alertaAtendidaPor`, `alertaComentario`.
+- Caso A (2, 8, pánico de panel): incidente cerrado del mismo episodio.
+- Caso B (3, 9, 10, 11): `POST /monitoreo/alertas/enterado` (roles 1–5) `{ items: [{ idInstalacion, estado }], comentario? }` → tabla `AlertasRevisadas` por episodio (`deploy/sql/AlertasRevisadas.sql`).
+- Evento `monitoreo:alerta-atendida`.
+- Detalle para el front en `front-next.md` §38. No cambia estados, Posiciones, triggers ni Consola.
+
 ## 12. AMQP (AVL / AX PRO)
 
 Exchange: `telemetry` (topic). DLX: `telemetry.dlx`. Prefijo código: `src/messaging/`.
@@ -733,6 +741,7 @@ Validadas con Joi en `app.module.ts`.
 | `TELEMETRY_PENDIENTE_DIAS` | No (15) | Días que se guardan los mensajes de un equipo sin alta (`TelemetryPendiente`) para pasarlos a Posiciones al darlo de alta |
 | `TELEMETRY_PENDIENTE_INTERVAL_SEC` | No (300) | Cada cuánto se buscan equipos recién dados de alta con mensajes en espera |
 | `TELEMETRY_PENDIENTE_ENABLED` | No (true) | `false` apaga el paso a Posiciones (los mensajes se siguen guardando) |
+| `ALERTAS_REVISADAS_RECORDAR_HORAS` | No (0 = apagado) | Horas después del Enterado en que una alerta 3/9/10/11 que sigue igual vuelve a contar en el header (front-next §38) |
 | `PARO_MOTOR_VIGENCIA_MIN` | No (10) | Minutos que espera un paro de motor (Suntech) a que el equipo se conecte; después vence (§14.4) |
 | `PARO_MOTOR_VELOCIDAD_MAX_KMH` | No (20) | Arriba de esta velocidad (última posición de hace ≤ 15 min), activar el paro pide `confirmarEnMovimiento` |
 

@@ -270,6 +270,39 @@ export class MonitoreoGateway
     }
   }
 
+  /**
+   * Alerta atendida (incidente cerrado o Enterado): si la alerta ACTUAL de la
+   * instalación quedó atendida, emite `monitoreo:alerta-atendida` para que el
+   * header baje en todas las computadoras. Si no (otra alerta llegó después,
+   * o el incidente se reabrió), manda el ítem actualizado por
+   * `monitoreo:actualizacion` y el header lo vuelve a contar. Nunca falla.
+   */
+  async notificarAlertaAtendida(idInstalacion: number | null | undefined): Promise<void> {
+    if (!idInstalacion) return;
+    try {
+      const item = (await this.monitoreoService.obtenerPorInstalacion(idInstalacion)) as
+        | (MonitoreoPosicionItem & Record<string, unknown>)
+        | null;
+      if (!item) return;
+      if (item.alertaAtendida === true) {
+        this.safeEmit(idInstalacion, 'monitoreo:alerta-atendida', {
+          idInstalacion,
+          idTipoProducto: item.idTipoProducto,
+          estado: item.estado ?? null,
+          idEventoAlarma: (item.ultimoEventoAlarma as { id?: number } | null | undefined)?.id ?? null,
+          alertaAtendidaEn: item.alertaAtendidaEn ?? null,
+          idIncidenteAlerta: item.idIncidenteAlerta ?? null,
+          alertaAtendidaPor: item.alertaAtendidaPor ?? null,
+          alertaComentario: item.alertaComentario ?? null,
+        });
+      } else {
+        this.emitActualizacion(idInstalacion, item);
+      }
+    } catch (error) {
+      this.logger.warn(`Alerta atendida de la instalación ${idInstalacion} sin avisar: ${(error as Error)?.message}`);
+    }
+  }
+
   async notificarDispositivo(idDispositivo: number): Promise<void> {
     try {
       const item =

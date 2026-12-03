@@ -14,6 +14,7 @@ import { MonitoreoService } from './monitoreo.service';
 import { TrackcamGatewayClient } from './trackcam-gateway.client';
 import { TiempoDetenidoScheduler } from './tiempo-detenido.scheduler';
 import { SinReporteScheduler } from './sin-reporte.scheduler';
+import { AlertasAtendidasService } from './alertas-atendidas.service';
 
 @Module({
   imports: [
@@ -31,7 +32,7 @@ import { SinReporteScheduler } from './sin-reporte.scheduler';
     }),
   ],
   controllers: [MonitoreoController],
-  providers: [MonitoreoService, MonitoreoGateway, TrackcamGatewayClient, TiempoDetenidoScheduler, SinReporteScheduler],
+  providers: [MonitoreoService, MonitoreoGateway, TrackcamGatewayClient, TiempoDetenidoScheduler, SinReporteScheduler, AlertasAtendidasService],
   exports: [MonitoreoService, MonitoreoGateway],
 })
 export class MonitoreoModule {}
