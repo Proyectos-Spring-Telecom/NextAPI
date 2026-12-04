@@ -88,7 +88,7 @@ export class VehiculosController {
   async findAllList(@Request() req): Promise<ApiResponseCommon> {
     const idCliente = req.user.idCliente;
     const rol = req.user.rol;
-    return this.vehiculosService.findAllList(idCliente, rol);
+    return this.vehiculosService.findAllList(idCliente, rol, req.user.userId);
   }
 
   @Get('placa/:placa')

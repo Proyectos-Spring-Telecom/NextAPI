@@ -7,7 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, FindOptionsWhere, Not, Repository } from 'typeorm';
+import { DataSource, FindOptionsWhere, In, Not, Repository } from 'typeorm';
 import { Vehiculos } from 'src/entities/Vehiculos';
 import { CatModelos } from 'src/entities/CatModelos';
 import { CatMarcas } from 'src/entities/CatMarcas';
@@ -342,15 +342,22 @@ export class VehiculosService {
     }
   }
 
-  async findAllList(idCliente: number, rol: number): Promise<ApiResponseCommon> {
+  async findAllList(idCliente: number, rol: number, userId?: number): Promise<ApiResponseCommon> {
     try {
       const tenant = await this.tenantFilter.forTypeOrmIdCliente(rol, idCliente);
       if (tenant.sinAcceso) {
         return { data: [] };
       }
+      // Operador (7) y usuario (9): solo los vehículos de sus instalaciones asignadas,
+      // igual que /monitoreo/list (antes veían todo su cliente).
+      const asignados = await this.productosAsignados(rol, idCliente, userId);
+      if (asignados && asignados.length === 0) {
+        return { data: [] };
+      }
       const where: FindOptionsWhere<Vehiculos> = {
         idProducto2: { estatus: EstatusEnum.ACTIVO },
         ...(tenant.idCliente !== undefined ? { idCliente: tenant.idCliente } : {}),
+        ...(asignados ? { idProducto: In(asignados) } : {}),
       };
       const data = await this.repository.find({
         where,
@@ -364,6 +371,23 @@ export class VehiculosService {
     } catch (error) {
       throw new BadRequestException((error as Error)?.message);
     }
+  }
+
+  /** Productos de las instalaciones asignadas (roles 7 y 9); null = el rol no se limita por asignación. */
+  private async productosAsignados(rol: number, idCliente: number, userId?: number): Promise<number[] | null> {
+    if (userId == null) return null;
+    const ids = await this.tenantFilter.idsInstalacionAsignadas({
+      userId: Number(userId),
+      idCliente: Number(idCliente),
+      rol: Number(rol),
+    });
+    if (ids === 'all') return null;
+    if (!ids.length) return [];
+    const rows: Array<{ idProducto: number }> = await this.dataSource.query(
+      `SELECT DISTINCT IdProducto AS idProducto FROM Instalaciones WHERE Id IN (${ids.map(() => '?').join(',')})`,
+      ids,
+    );
+    return rows.map((r) => Number(r.idProducto));
   }
 
   async findAll(
