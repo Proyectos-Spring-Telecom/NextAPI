@@ -34,6 +34,8 @@ import { BehaviorIqAuthService } from './behavior-iq-auth.service';
 import { ValidateFaceDto } from './dto/validate-face.dto';
 import { toJwtExpiresIn } from 'src/common/jwt-expires.util';
 import { RefreshSessions } from 'src/entities/RefreshSessions';
+import type { ClienteSesion } from './auth-tokens.service';
+import { refreshEnGracia } from './refresh-gracia.util';
 import { AuthTokensService, jwtExpiresInSeconds } from './auth-tokens.service';
 
 const MSG_CREDENCIALES_INVALIDAS = 'Credenciales inválidas.';
@@ -55,6 +57,9 @@ const ID_SOLUCION_SHIFTCONTROL = 2;
 const SOLUCIONES_ADICIONALES_CON_ACCESO: Readonly<Record<number, readonly number[]>> = {
   [ID_SOLUCION_NEXT]: [ID_SOLUCION_SHIFTCONTROL],
 };
+
+/** Roles que pueden iniciar sesión con PIN (operadores). */
+export const PIN_LOGIN_ROLES = [7];
 
 @Injectable()
 export class AuthService {
@@ -100,6 +105,8 @@ export class AuthService {
     user: Usuarios,
     /** Claim JWT `face` (= IdFaceAuth del usuario cuando existe). */
     faceClaim?: number,
+    /** `nextapp` = sesión larga de la app (se hereda al rotar el refresh). */
+    cliente?: ClienteSesion | null,
   ): Promise<{
     token: string;
     refreshToken: string;
@@ -111,7 +118,7 @@ export class AuthService {
       token: refreshToken,
       jti,
       expiresAt,
-    } = this.authTokensService.signRefreshToken(user.id);
+    } = this.authTokensService.signRefreshToken(user.id, cliente);
 
     const session = this.refreshSessionsRepository.create({
       idUsuario: user.id,
@@ -209,7 +216,11 @@ export class AuthService {
         throw new UnauthorizedException(MSG_CREDENCIALES_INVALIDAS);
       }
 
-      const session = await this.createSessionForUser(user, this.optionalFaceClaim(user));
+      const session = await this.createSessionForUser(
+        user,
+        this.optionalFaceClaim(user),
+        loginAuthDto.cliente,
+      );
 
       if (Number(permisos.idSolucion) !== Number(idSolucion)) {
         this.logger.log(
@@ -223,6 +234,7 @@ export class AuthService {
       return {
         token: session.token,
         refreshToken: session.refreshToken,
+        expiresIn: session.expiresIn,
       };
     } catch (error) {
       if (error instanceof HttpException) throw error;
@@ -276,6 +288,15 @@ export class AuthService {
 
       if (!user) {
         await bcrypt.compare(loginAuthPin.codigo, DUMMY_BCRYPT_HASH);
+        throw new UnauthorizedException(MSG_CREDENCIALES_INVALIDAS);
+      }
+
+      // Entrar con PIN solo para operadores (rol 7). En los demás roles el PIN
+      // confirma acciones delicadas (paro desde NextApp), no abre sesión: si no,
+      // 6–8 dígitos serían una contraseña alterna que se brinca el segundo factor.
+      if (!PIN_LOGIN_ROLES.includes(Number(user.idRol))) {
+        await bcrypt.compare(loginAuthPin.codigo, DUMMY_BCRYPT_HASH);
+        this.logger.warn(`Auth: PIN fallido — rol sin login por PIN (userId=${user.id}, rol=${user.idRol})`);
         throw new UnauthorizedException(MSG_CREDENCIALES_INVALIDAS);
       }
 
@@ -455,7 +476,7 @@ export class AuthService {
     try {
       this.logger.log('Auth: solicitud de refresh token');
 
-      let decoded: { id?: number; type?: string; jti?: string };
+      let decoded: { id?: number; type?: string; jti?: string; cli?: ClienteSesion };
       try {
         decoded = this.authTokensService.verifyRefreshToken(refreshToken);
       } catch (error) {
@@ -479,9 +500,12 @@ export class AuthService {
 
       const now = new Date();
       const incomingHash = this.authTokensService.hashRefreshToken(refreshToken);
+      // Gracia: un refresh recién rotado (dos pestañas renovando a la vez) se acepta
+      // REFRESH_GRACIA_SEG y emite su propio par. Un logout (sin ReplacedById) no tiene gracia.
+      const enGracia = refreshEnGracia(session, now);
       if (
         !session ||
-        session.revokedAt != null ||
+        (session.revokedAt != null && !enGracia) ||
         session.tokenHash !== incomingHash ||
         session.expiresAt <= now
       ) {
@@ -507,7 +531,7 @@ export class AuthService {
         token: newRefreshToken,
         jti,
         expiresAt,
-      } = this.authTokensService.signRefreshToken(user.id);
+      } = this.authTokensService.signRefreshToken(user.id, decoded.cli ?? null);
 
       const newSession = await sessionRepo.save(
         sessionRepo.create({
@@ -520,10 +544,14 @@ export class AuthService {
         }),
       );
 
-      await sessionRepo.update(session.id, {
-        revokedAt: now,
-        replacedById: newSession.id,
-      });
+      if (!enGracia) {
+        await sessionRepo.update(session.id, {
+          revokedAt: now,
+          replacedById: newSession.id,
+        });
+      } else {
+        this.logger.log(`Auth: refresh dentro de la gracia de rotación (userId=${userId})`);
+      }
 
       await queryRunner.commitTransaction();
 

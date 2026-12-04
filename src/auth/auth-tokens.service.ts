@@ -26,7 +26,19 @@ export type RefreshTokenPayload = {
   id: number;
   type: 'refresh';
   jti: string;
+  /** Cliente que abrió la sesión (`nextapp` = sesión larga de la app). Se hereda al rotar. */
+  cli?: ClienteSesion;
 };
+
+/** Clientes con duración de sesión propia. Sin cliente = web (JWT_REFRESH_EXPIRES_IN). */
+export const CLIENTES_SESION = ['nextapp'] as const;
+export type ClienteSesion = (typeof CLIENTES_SESION)[number];
+
+/** Duración del refresh por cliente: `nextapp` = JWT_REFRESH_EXPIRES_IN_NEXTAPP (7d por omisión). */
+export function refreshExpiresInPara(cliente?: ClienteSesion | null): string {
+  if (cliente === 'nextapp') return process.env.JWT_REFRESH_EXPIRES_IN_NEXTAPP ?? '7d';
+  return process.env.JWT_REFRESH_EXPIRES_IN ?? '8h';
+}
 
 export type SignedRefreshToken = {
   token: string;
@@ -112,9 +124,9 @@ export class AuthTokensService {
     });
   }
 
-  signRefreshToken(userId: number): SignedRefreshToken {
+  signRefreshToken(userId: number, cliente?: ClienteSesion | null): SignedRefreshToken {
     const jwtSecret = process.env.JWT_SECRET;
-    const refreshExpiresIn = process.env.JWT_REFRESH_EXPIRES_IN ?? '8h';
+    const refreshExpiresIn = refreshExpiresInPara(cliente);
     if (!jwtSecret) {
       this.logger.error('AuthTokens: falta variable JWT_SECRET');
       throw new InternalServerErrorException({
@@ -127,6 +139,7 @@ export class AuthTokensService {
       id: Number(userId),
       type: 'refresh',
       jti,
+      ...(cliente ? { cli: cliente } : {}),
     };
     const token = this.jwtService.sign(payload, {
       secret: jwtSecret,
