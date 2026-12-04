@@ -30,6 +30,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       rol: payload.rol,
       idOperador: payload.idOperador,
       ...(typeof payload.face === 'number' ? { face: payload.face } : {}),
+      ...(payload.cli === 'nextapp' ? { cli: 'nextapp' } : {}),
     };
   }
 }

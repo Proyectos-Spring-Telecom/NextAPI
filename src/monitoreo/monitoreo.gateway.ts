@@ -1,3 +1,4 @@
+import { aZonaPared } from 'src/common/zona-pared.util';
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
@@ -190,8 +191,11 @@ export class MonitoreoGateway
         rol,
       );
 
+      // NextApp escucha en sus propias salas: recibe las mismas actualizaciones
+      // con las fechas en su zona real (-06:00), sin tocar lo que ve el web.
+      const app = esClienteApp(client);
       for (const id of ids) {
-        await client.join(this.roomInstalacion(id));
+        await client.join(app ? this.roomInstalacionApp(id) : this.roomInstalacion(id));
       }
       if (ROLES_OPERACION.includes(rol)) {
         await client.join(ROOM_OPERACION);
@@ -212,11 +216,12 @@ export class MonitoreoGateway
       );
 
       // Mismo shape que GET /monitoreo/list
-      client.emit('conexion:lista', {
+      const lista = {
         idsInstalaciones: ids,
         posicion: listado.posicion,
         'puntos-interes': listado['puntos-interes'],
-      });
+      };
+      client.emit('conexion:lista', app ? aZonaPared(lista) : lista);
 
       // Mismo shape que GET /monitoreo/consola. NextApp no usa la consola y pesa:
       // con `auth: { cliente: 'nextapp' }` en el handshake no se envía.
@@ -466,11 +471,19 @@ export class MonitoreoGateway
     return `instalacion:${idInstalacion}`;
   }
 
+  private roomInstalacionApp(idInstalacion: number): string {
+    return `app:instalacion:${idInstalacion}`;
+  }
+
   private safeEmit(idInstalacion: number, event: string, payload: unknown) {
     try {
       this.server
         ?.to(this.roomInstalacion(idInstalacion))
         .emit(event, payload);
+      // Solo si hay alguna app escuchando esa instalación (la copia con zona cuesta).
+      const salaApp = this.roomInstalacionApp(idInstalacion);
+      const rooms = (this.server as unknown as { adapter?: { rooms?: Map<string, Set<string>> } })?.adapter?.rooms;
+      if (rooms?.get(salaApp)?.size) this.server.to(salaApp).emit(event, aZonaPared(payload));
     } catch (error) {
       this.logger.error(
         `Error emitiendo ${event} instalacion=${idInstalacion}: ${(error as Error)?.message}`,

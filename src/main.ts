@@ -7,6 +7,7 @@ import { HttpStringResponseFilter } from './utils/http-string-response.filter';
 import { ConfigService } from '@nestjs/config';
 import { logLevels } from './utils/log-levels.util';
 import { noStoreMiddleware } from './utils/no-store.middleware';
+import { ZonaParedInterceptor } from './common/zona-pared.interceptor';
 
 async function bootstrap() {
   process.env.TZ = process.env.TZ || 'America/Mexico_City';
@@ -26,6 +27,8 @@ async function bootstrap() {
 
   // Datos por usuario: nunca en caché del navegador ni de proxies.
   app.use(noStoreMiddleware);
+  // NextApp (token con cli=nextapp): fechas con su zona real (-06:00) en vez de la Z de siempre.
+  app.useGlobalInterceptors(new ZonaParedInterceptor());
 
   app.enableCors({
     origin: '*', // Permitir todas las URLs; puedes poner un array de URLs específicas

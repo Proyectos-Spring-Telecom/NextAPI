@@ -11,6 +11,8 @@ export type AccessTokenPayload = {
   rol: number | null;
   type: 'access';
   face?: number;
+  /** Sesión de NextApp: fechas con zona real en sus respuestas. */
+  cli?: ClienteSesion;
 };
 
 /** JWT del correo de recuperación — solo válido en cambio de contraseña. */
@@ -84,6 +86,7 @@ export class AuthTokensService {
   buildAccessPayload(
     user: Pick<Usuarios, 'id' | 'userName' | 'idCliente' | 'idRol' | 'idFaceAuth'>,
     faceClaim?: number,
+    cliente?: ClienteSesion | null,
   ): AccessTokenPayload {
     const payload: AccessTokenPayload = {
       id: Number(user.id),
@@ -95,14 +98,16 @@ export class AuthTokensService {
     if (faceClaim != null && Number.isFinite(faceClaim)) {
       payload.face = faceClaim;
     }
+    if (cliente) payload.cli = cliente;
     return payload;
   }
 
   signAccessToken(
     user: Pick<Usuarios, 'id' | 'userName' | 'idCliente' | 'idRol' | 'idFaceAuth'>,
     faceClaim?: number,
+    cliente?: ClienteSesion | null,
   ): string {
-    return this.jwtService.sign(this.buildAccessPayload(user, faceClaim));
+    return this.jwtService.sign(this.buildAccessPayload(user, faceClaim, cliente));
   }
 
   /**

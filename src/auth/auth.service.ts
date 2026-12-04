@@ -112,7 +112,7 @@ export class AuthService {
     refreshToken: string;
     expiresIn: number;
   }> {
-    const token = this.authTokensService.signAccessToken(user, faceClaim);
+    const token = this.authTokensService.signAccessToken(user, faceClaim, cliente);
     const expiresIn = jwtExpiresInSeconds();
     const {
       token: refreshToken,
@@ -526,6 +526,7 @@ export class AuthService {
       const token = this.authTokensService.signAccessToken(
         user,
         this.optionalFaceClaim(user),
+        decoded.cli ?? null,
       );
       const {
         token: newRefreshToken,
