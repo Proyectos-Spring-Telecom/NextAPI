@@ -103,8 +103,10 @@ export class NotificacionesAppService {
     const [fila]: Array<Record<string, unknown>> = await this.dataSource.query(
       `SELECT i.Id AS idInstalacion, i.IdProducto AS idProducto, i.IdCliente AS idCliente,
               p.IdTipoProducto AS idTipoProducto, td.Codigo AS codigo,
+              -- Mismo nombre que muestra la app: vehículo = económico (o placa),
+              -- persona = su nombre, activo = económico del equipo.
               COALESCE(NULLIF(v.NumeroEconomico, ''), NULLIF(v.Placa, ''), NULLIF(per.Nombre, ''),
-                       NULLIF(a.Nombre, ''), NULLIF(d.Eco, ''), p.Nombre) AS label
+                       NULLIF(d.Eco, ''), NULLIF(a.Nombre, ''), p.Nombre) AS label
          FROM Instalaciones i
          JOIN Productos p ON p.Id = i.IdProducto
          JOIN Dispositivos d ON d.Id = i.IdDispositivo
