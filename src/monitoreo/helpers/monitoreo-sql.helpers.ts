@@ -67,7 +67,10 @@ export function applyMonitoreoListSelect(
   qb.select([
     'i.id AS idInstalacion',
     'i.idCliente AS idCliente',
+    'i.idProducto AS idProducto',
     'p.idTipoProducto AS idTipoProducto',
+    // Foto del vehículo, activo o persona (S3); null si no tiene.
+    'COALESCE(v.foto, a.foto, per.foto) AS imagenProducto',
     "CONCAT_WS(' ', c.nombre, c.apellidoPaterno, c.apellidoMaterno) AS nombreCompletoCliente",
 
     'v.placa AS placaVehiculo',

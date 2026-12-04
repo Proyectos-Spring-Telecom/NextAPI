@@ -152,6 +152,13 @@ export interface ComandoActualizacionEvento {
 /** Quién ve los comandos de una instalación, igual que su `GET …/comandos`. */
 export type AudienciaComando = 'operacion' | 'operacion_y_cliente';
 
+/** Handshake de NextApp (`auth.cliente` o `?cliente=nextapp`): sin `conexion:consola`. */
+export function esClienteApp(client: Pick<Socket, 'handshake'>): boolean {
+  const h = client.handshake as { auth?: Record<string, unknown>; query?: Record<string, unknown> } | undefined;
+  const v = h?.auth?.cliente ?? h?.query?.cliente;
+  return v === 'nextapp';
+}
+
 @WebSocketGateway({
   namespace: '/monitoreo',
   cors: { origin: '*' },
@@ -211,15 +218,18 @@ export class MonitoreoGateway
         'puntos-interes': listado['puntos-interes'],
       });
 
-      // Mismo shape que GET /monitoreo/consola
-      const consola = await this.monitoreoService.consola(
-        idUsuario,
-        idCliente,
-        rol,
-      );
-      client.emit('conexion:consola', {
-        posicion: consola.posicion,
-      });
+      // Mismo shape que GET /monitoreo/consola. NextApp no usa la consola y pesa:
+      // con `auth: { cliente: 'nextapp' }` en el handshake no se envía.
+      if (!esClienteApp(client)) {
+        const consola = await this.monitoreoService.consola(
+          idUsuario,
+          idCliente,
+          rol,
+        );
+        client.emit('conexion:consola', {
+          posicion: consola.posicion,
+        });
+      }
     } catch (error) {
       this.logger.warn(
         `Socket rechazado: ${(error as Error)?.message ?? 'token inválido'}`,

@@ -6,6 +6,7 @@ import { IoAdapter } from '@nestjs/platform-socket.io';
 import { HttpStringResponseFilter } from './utils/http-string-response.filter';
 import { ConfigService } from '@nestjs/config';
 import { logLevels } from './utils/log-levels.util';
+import { noStoreMiddleware } from './utils/no-store.middleware';
 
 async function bootstrap() {
   process.env.TZ = process.env.TZ || 'America/Mexico_City';
@@ -22,6 +23,9 @@ async function bootstrap() {
   app.setGlobalPrefix('api');
 
   app.useGlobalFilters(new HttpStringResponseFilter());
+
+  // Datos por usuario: nunca en caché del navegador ni de proxies.
+  app.use(noStoreMiddleware);
 
   app.enableCors({
     origin: '*', // Permitir todas las URLs; puedes poner un array de URLs específicas

@@ -95,7 +95,11 @@ type MonitoreoBase = {
   /** Geocercas activas del vehículo de la instalación ("A, B"); null si no tiene. */
   geocercas: string | null;
   idCliente: number;
+  /** Id del vehículo, activo, persona o inmueble (histórico por producto, geocercas). */
+  idProducto: number | null;
   idTipoProducto: number;
+  /** Foto del vehículo, activo o persona (S3); null si no tiene. */
+  imagen: string | null;
   /** CatTipoDispositivo (plano; TRACKGAS=6, TRACKCAM=5, …). */
   idTipoDispositivo: number | null;
   codigoTipoDispositivo: string | null;
@@ -185,7 +189,9 @@ function mapBase(row: Record<string, unknown>): MonitoreoBase {
     idInstalacion: Number(row.idInstalacion),
     geocercas: str(row.geocercas),
     idCliente: Number(row.idCliente),
+    idProducto: num(row.idProducto),
     idTipoProducto: Number(row.idTipoProducto),
+    imagen: str(row.imagenProducto),
     idTipoDispositivo: num(row.idTipoDispositivo),
     codigoTipoDispositivo: str(row.codigoTipoDispositivo),
     nombreTipoDispositivo: str(row.nombreTipoDispositivo),

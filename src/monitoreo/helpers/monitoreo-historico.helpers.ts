@@ -230,3 +230,23 @@ export function mapContextoDesdeRow(row: Record<string, unknown>): ContextoProdu
     nombreTipoDispositivo: str(row.nombreTipoDispositivo),
   };
 }
+
+/** Roles de cliente (6 y 9): rango máximo del histórico por consulta. */
+export const ROLES_CON_TOPE_HISTORICO = [6, 9];
+
+export function topeHistoricoDias(): number {
+  const n = Number(process.env.HISTORICO_MAX_DIAS_CLIENTE ?? 31);
+  return Number.isFinite(n) && n > 0 ? n : 31;
+}
+
+/**
+ * Error si un rol de cliente (6, 9) pide más de `HISTORICO_MAX_DIAS_CLIENTE` días
+ * (31 por omisión); null si el rango es válido. Operación (1–5, 8) sin tope.
+ * Las fechas ya vienen normalizadas por `parseFechaHistorico` (hora de pared).
+ */
+export function errorTopeHistorico(rol: number | null | undefined, inicio: string, fin: string): string | null {
+  if (!ROLES_CON_TOPE_HISTORICO.includes(Number(rol))) return null;
+  const dias = topeHistoricoDias();
+  const ms = Date.parse(fin.replace(' ', 'T') + 'Z') - Date.parse(inicio.replace(' ', 'T') + 'Z');
+  return ms > dias * 86_400_000 ? `El rango máximo del histórico es de ${dias} días` : null;
+}

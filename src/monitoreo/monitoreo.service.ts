@@ -47,6 +47,7 @@ import {
   mapContextoDesdeRow,
   mapHistoricoPosicionItem,
   parseFechaHistorico,
+  errorTopeHistorico,
   formatFechaPosicion,
   HistoricoMonitoreoResponse,
 } from './helpers/monitoreo-historico.helpers';
@@ -608,6 +609,8 @@ export class MonitoreoService {
           'fechaInicio no puede ser posterior a fechaFinal',
         );
       }
+      const tope = errorTopeHistorico(alcance.rol, fechaInicio, fechaFinal);
+      if (tope) throw new BadRequestException(tope);
 
       const ctxRow = await this.cargarContextoInstalacion(idInstalacion);
       if (!ctxRow) {
@@ -746,6 +749,8 @@ export class MonitoreoService {
       throw new BadRequestException('fechaInicio / fechaFinal tienen un formato inválido');
     }
     if (inicio > fin) throw new BadRequestException('fechaInicio no puede ser posterior a fechaFinal');
+    const tope = errorTopeHistorico(alcance.rol, inicio, fin);
+    if (tope) throw new BadRequestException(tope);
     const activas = await this.instalacionesRepo.find({
       where: { idProducto, estatus: EstatusEnum.ACTIVO },
       select: { id: true, clase: true },
