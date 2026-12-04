@@ -10,7 +10,7 @@
 #                                                   el .env); no toca a los demás ni las políticas
 #
 # Contraseñas: ~/rabbitmq-usuarios.env (600) con SOCK_TRACKCAM=…, SOCK_TRACKGAS=…,
-# SOCK_PANEL=…, SOCK_FA100S=…, SOCK_S18=…, SOCK_SUNTECH=…, SOCK_LEGADO=…, SOCK_SION=…, SENTINELA=…. Se borra al terminar.
+# SOCK_PANEL=…, SOCK_FA100S=…, SOCK_S18=…, SOCK_SUNTECH=…, SOCK_LEGADO=…, SOCK_SION=…, SOCK_PUSH=…, SENTINELA=…. Se borra al terminar.
 # Nunca se imprimen. Idempotente: una segunda corrida deja todo igual.
 set -euo pipefail
 VH=/
@@ -72,6 +72,8 @@ usuario sock_legado     "${SOCK_LEGADO:-}"     '^$' '^telemetry$' '^$'
 # Server_Socket de Sion (.NET, fuera de nuestros servidores): solo publica
 # jimi.position; no recibe comandos. Entra por 5671 con TLS (reemplaza a avl).
 usuario sock_sion     "${SOCK_SION:-}"     '^$' '^telemetry$' '^$'
+# Motor de push de NextApp (spPenta0m): solo lee su cola de avisos; no publica ni declara.
+usuario sock_push       "${SOCK_PUSH:-}"       '^$' '^$' '^telemetry\.notificaciones\.push$'
 # Solo lectura del API de administración (vigía): sin permisos AMQP.
 usuario sentinela     "${SENTINELA:-}"     '^$' '^$' '^$' monitoring
 

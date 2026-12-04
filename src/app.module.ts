@@ -1,3 +1,4 @@
+import { NotificacionesAppModule } from './notificaciones-app/notificaciones-app.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -46,6 +47,7 @@ import * as jwt from 'jsonwebtoken';
 
 @Module({
   imports: [
+    NotificacionesAppModule,
     ThrottlerModule.forRoot({
       throttlers: [{ name: 'default', ttl: 60000, limit: 100 }],
       // Evita rate limiting por IP: genera una clave por usuario.

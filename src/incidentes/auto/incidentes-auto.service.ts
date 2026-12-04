@@ -1,3 +1,4 @@
+import { NotificacionesAppService } from 'src/notificaciones-app/notificaciones-app.service';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
@@ -82,6 +83,7 @@ export class IncidentesAutoService {
     private readonly seguimientosRepo: Repository<SeguimientoIncidentes>,
     @Optional() private readonly monitoreoGateway?: MonitoreoGateway,
     @Optional() private readonly webhooks?: WebhooksClienteService,
+    @Optional() private readonly notificaciones?: NotificacionesAppService,
   ) {}
 
   /**
@@ -212,6 +214,15 @@ export class IncidentesAutoService {
       this.logger.log(
         `[IncidenteAuto] imei=${imei} estado=${estado} evento=${evento ?? '-'} posicion=${posicionId} → Incidente=${saved.id}`,
       );
+      if (estado === 2) {
+        void this.notificaciones?.publicar({
+          type: 'alerta.primaria',
+          idInstalacion,
+          imei,
+          position: { lat: posicion.lat ?? null, lng: posicion.lng ?? null, velocidad: posicion.velocidad ?? null },
+          data: { idIncidente: Number(saved.id), idEvento: idEvento ?? null, descripcion: saved.descripcion },
+        });
+      }
       // Aviso al sistema del cliente (bandeja con reintentos; nunca frena aquí).
       void this.webhooks?.encolar('alerta.abierta', idCliente, {
         idIncidente: Number(saved.id),
@@ -322,6 +333,14 @@ export class IncidentesAutoService {
         );
         idIncidente = Number(saved.id);
         descripcion = saved.descripcion;
+        if (estado === 2) {
+          void this.notificaciones?.publicar({
+            type: 'alerta.primaria',
+            imei,
+            position: null,
+            data: { idIncidente, idEvento: params.idEvento ?? null, descripcion, sinUbicacion: true },
+          });
+        }
         void this.webhooks?.encolar('alerta.abierta', idCliente, {
           idIncidente,
           descripcion,

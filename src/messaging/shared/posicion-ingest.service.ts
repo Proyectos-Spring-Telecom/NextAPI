@@ -1,4 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { NotificacionesAppService } from 'src/notificaciones-app/notificaciones-app.service';
+import { EstadoIgnicion, transicionesNotificables, TipoNotificacion } from 'src/notificaciones-app/notificaciones-app.util';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { EstatusEnum, TIPOS_DISPOSITIVO_TIEMPO_DETENIDO } from 'src/common/estatus.enum';
 import { Dispositivos } from 'src/entities/Dispositivos';
@@ -68,6 +70,7 @@ export class PosicionIngestService {
     private readonly incidentesAuto: IncidentesAutoService,
     private readonly puntosInteres: PuntosInteresAvisosService,
     private readonly geocercas: GeocercasAvisosService,
+    @Optional() private readonly notificaciones?: NotificacionesAppService,
   ) {}
 
   /**
@@ -143,6 +146,9 @@ export class PosicionIngestService {
     const posicionData: Partial<Posiciones> = { ...req.posicion, imei: req.imei };
     /** true si esta posición inicia una alerta de Consola (se abre incidente). */
     let abreIncidente = false;
+    /** Avisos de NextApp por cambio de la última posición (detenido, exceso, ignición). */
+    let avisos: TipoNotificacion[] = [];
+    const conAvisos = !req.historico && this.notificaciones?.activo === true;
 
     const result = await this.dataSource.transaction(async (manager) => {
       const logged = await this.tryInsertIngestLog(manager, req);
@@ -176,8 +182,11 @@ export class PosicionIngestService {
         (await this.iniciaAlerta(manager, req.imei, posicionData)) &&
         (req.idInstalacion != null || (await this.instalacionActiva(manager, req.imei)));
 
+      const previo = conAvisos ? await this.estadoIgnicion(manager, req.imei) : null;
       const insertResult = await manager.insert(Posiciones, posicionData);
       const posicionId = Number(insertResult.identifiers[0]?.id);
+      // El trigger ya actualizó UltimaPosicion: el cambio contra lo anterior es lo que se avisa.
+      if (previo) avisos = transicionesNotificables(previo, await this.estadoIgnicion(manager, req.imei));
       await this.guardarDetenidoDesde(manager, req.imei, req.idTipoDispositivo, posicionData.fechaHora, detenidoDesde);
 
       await manager.update(
@@ -215,6 +224,14 @@ export class PosicionIngestService {
         // vandalismo. Fuera de la transacción y sin esperar, como las alertas.
         void this.incidentesAuto.registrarInservibleTransmite(result.posicionId, req.imei);
       }
+      if (avisos.length) {
+        void this.notificaciones?.publicarVarios(avisos, {
+          idInstalacion: req.idInstalacion ?? null,
+          imei: req.imei,
+          position: { lat: posicionData.lat ?? null, lng: posicionData.lng ?? null, velocidad: posicionData.velocidad ?? null },
+          data: { idPosicion: result.posicionId, estado: posicionData.estado ?? null },
+        });
+      }
       if (abreIncidente) {
         // Fuera de la transacción y sin esperar: nunca frena el ingest.
         void this.incidentesAuto.registrarDesdePosicion(
@@ -227,6 +244,14 @@ export class PosicionIngestService {
     }
 
     return result;
+  }
+
+  private async estadoIgnicion(manager: EntityManager, imei: string): Promise<EstadoIgnicion | null> {
+    const [f]: Array<{ estado: number | null; ignicion: number | null }> = await manager.query(
+      'SELECT Estado AS estado, Ignicion AS ignicion FROM UltimaPosicion WHERE Imei = ? LIMIT 1',
+      [imei],
+    );
+    return f ? { estado: f.estado, ignicion: f.ignicion } : null;
   }
 
   /**

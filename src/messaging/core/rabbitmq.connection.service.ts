@@ -1,3 +1,4 @@
+import { COLA_PUSH, EXCHANGE_NOTIFICACIONES } from 'src/notificaciones-app/notificaciones-app.util';
 import {
   Injectable,
   Logger,
@@ -71,6 +72,7 @@ export class RabbitMqConnectionService implements OnModuleInit, OnModuleDestroy 
   /** Las colas de retraso están declaradas: los reintentos esperan en lugar de ser inmediatos. */
   private retryListo = false;
   private readonly comandosDevueltos = new Set<string>();
+  private notificacionesListas = false;
 
   constructor(
     private readonly config: ConfigService,
@@ -266,6 +268,7 @@ export class RabbitMqConnectionService implements OnModuleInit, OnModuleDestroy 
       );
       this.comandosChannel = pubCh;
       this.logger.log('Canal de comandos activo');
+      await this.prepararNotificaciones(acksCh);
     } catch (error) {
       this.comandosChannel = null;
       this.logger.error(
@@ -300,6 +303,40 @@ export class RabbitMqConnectionService implements OnModuleInit, OnModuleDestroy 
     if (this.comandosDevueltos.delete(messageId)) {
       throw new Error(`sin cola para ${protocolo}.cmd (¿socket sin desplegar o binding faltante?)`);
     }
+  }
+
+  /**
+   * Avisos de NextApp (`NOTIFICACIONES_APP_ENABLED=true`): exchange topic
+   * `telemetry.notificaciones` y la cola del motor de push con TTL de 10 min y tope
+   * de 10 000 (un aviso viejo ya no sirve; si push está caído no crece sin fin).
+   */
+  private async prepararNotificaciones(ch: Channel): Promise<void> {
+    if (String(this.config.get('NOTIFICACIONES_APP_ENABLED') ?? 'false').toLowerCase() !== 'true') return;
+    try {
+      await ch.assertExchange(EXCHANGE_NOTIFICACIONES, 'topic', { durable: true });
+      await ch.assertQueue(COLA_PUSH, {
+        durable: true,
+        arguments: { 'x-message-ttl': 600_000, 'x-max-length': 10_000, 'x-overflow': 'drop-head' },
+      });
+      await ch.bindQueue(COLA_PUSH, EXCHANGE_NOTIFICACIONES, 'notificacion.#');
+      this.notificacionesListas = true;
+      this.logger.log('Avisos de NextApp activos');
+    } catch (error) {
+      this.notificacionesListas = false;
+      this.logger.error(`Avisos de NextApp apagados: ${(error as Error)?.message}`);
+    }
+  }
+
+  /** Publica un aviso de NextApp sin esperar confirmación; false si no hay canal. */
+  publicarNotificacion(routingKey: string, cuerpo: { eventId: string } & Record<string, unknown>): boolean {
+    const ch = this.comandosChannel;
+    if (!ch || !this.cfg?.enabled || !this.notificacionesListas) return false;
+    return ch.publish(EXCHANGE_NOTIFICACIONES, routingKey, Buffer.from(JSON.stringify(cuerpo)), {
+      contentType: 'application/json',
+      deliveryMode: 2,
+      messageId: cuerpo.eventId,
+      headers: { kind: 'notificacion' },
+    });
   }
 
   /** ¿Se pueden publicar comandos ahora? (el relay no intenta si no). */

@@ -1,4 +1,6 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { NotificacionesAppService } from 'src/notificaciones-app/notificaciones-app.service';
+import { transicionesNotificables } from 'src/notificaciones-app/notificaciones-app.util';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { EstatusEnum } from 'src/common/estatus.enum';
@@ -28,6 +30,7 @@ export class TiempoDetenidoScheduler implements OnModuleInit, OnModuleDestroy {
     private readonly dataSource: DataSource,
     private readonly gateway: MonitoreoGateway,
     private readonly config: ConfigService,
+    @Optional() private readonly notificaciones?: NotificacionesAppService,
   ) {}
 
   onModuleInit() {
@@ -80,7 +83,11 @@ export class TiempoDetenidoScheduler implements OnModuleInit, OnModuleDestroy {
         'UPDATE UltimaPosicion SET Estado = ? WHERE Imei = ? AND Estado = ? AND DetenidoDesde = ?',
         [Number(f.nuevo), f.imei, Number(f.estado), f.desde],
       );
-      if (Number(r?.affectedRows ?? 0) > 0) cambiados.push(String(f.imei));
+      if (Number(r?.affectedRows ?? 0) > 0) {
+        cambiados.push(String(f.imei));
+        const tipos = transicionesNotificables({ estado: Number(f.estado), ignicion: null }, { estado: Number(f.nuevo), ignicion: null });
+        if (tipos.length) void this.notificaciones?.publicarVarios(tipos, { imei: String(f.imei) });
+      }
     }
     for (const imei of cambiados) void this.gateway.notificarImei(imei);
     if (cambiados.length) this.logger.log(`Tiempo detenido: ${cambiados.length} unidad(es) cambiaron de color`);

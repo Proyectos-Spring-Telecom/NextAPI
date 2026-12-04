@@ -1,3 +1,4 @@
+import { NotificacionesAppService } from 'src/notificaciones-app/notificaciones-app.service';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { TIPOS_DISPOSITIVO_GEOCERCA } from 'src/common/estatus.enum';
@@ -25,6 +26,7 @@ export class GeocercasAvisosService {
   constructor(
     private readonly dataSource: DataSource,
     @Optional() private readonly webhooks?: WebhooksClienteService,
+    @Optional() private readonly notificaciones?: NotificacionesAppService,
   ) {}
 
   async evaluar(p: PosicionParaPuntos): Promise<void> {
@@ -119,6 +121,14 @@ export class GeocercasAvisosService {
           lng,
         },
       );
+    }
+    if (!dentro) {
+      void this.notificaciones?.publicar({
+        type: 'geocerca.salida',
+        idInstalacion: p.idInstalacion,
+        position: { lat, lng },
+        data: { idGeocerca, idPosicion: p.idPosicion },
+      });
     }
     this.logger.log(
       `[Geocercas] ${tipo} producto=${idProducto} geocerca=${idGeocerca} instalacion=${p.idInstalacion} posicion=${p.idPosicion}`,
