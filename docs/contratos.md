@@ -539,6 +539,7 @@ Cada pieza entra con su propio usuario y solo puede lo que necesita (`deploy/rab
 | `backend` | `^telemetry.*` | `^telemetry.*` | `^telemetry.*` | NextAPI: declara toda la topología |
 | `sock_trackcam` · `sock_trackgas` · `sock_panel` · `sock_fa100s` · `sock_s18` · `sock_trackphone` · `sock_suntech` | `^$` | `^telemetry$` | `^telemetry\.commands\.<protocolo>$` (`jt808`, `jimi`, `axpro`, `fa100s`, `s18`, `phone`, `suntech`) | Cada socket: publica telemetría y acks; solo lee su cola de comandos |
 | `sock_sion` | `^$` | `^telemetry$` | `^$` | Server_Socket de Sion (.NET): publica `jimi.position` por 5671 con TLS; reemplaza a `avl` |
+| `sock_push` | `^$` | `^$` | `^telemetry\.notificaciones\.push$` | Motor de push de NextApp (spPenta0m): solo lee sus avisos (`docs/contrato-nextapp.md` §6) |
 | `sentinela` (tag `monitoring`) | `^$` | `^$` | `^$` | Vigía de springfieldDev: lee el API de administración local (15672) |
 
 - Los sockets no declaran nada: `checkExchange` y `checkQueue` son pasivos y el broker no pide permiso para ellos.
