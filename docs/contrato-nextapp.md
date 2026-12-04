@@ -27,7 +27,7 @@
 | **API** | `https://nextapp.springtelecom.mx/api/…`, el mismo origen de la app. Nginx del subdominio → `127.0.0.1:3004/api/` (B9). Sin CORS y sin depender de dónde viva el web de Next |
 | **Socket.IO** | Origen `https://nextapp.springtelecom.mx`, `path: /socket.io/` (constante de build propia en la app, separada del path del API), namespace `/monitoreo` |
 | **Auth** | `Authorization: Bearer <token>` (access token de 1 h). El socket recibe el token en `auth: { token }` |
-| **Fechas** | `fechaHora` en ISO UTC con `Z` (`2026-12-04T20:26:54.000Z`): la app la muestra en hora local. Los parámetros de consulta del histórico van en hora de pared, `YYYY-MM-DD HH:mm:ss` |
+| **Fechas** | Con la sesión de la app (`cliente: "nextapp"`, HTTP y socket), todas las fechas llegan en ISO 8601 con su zona real: `2026-12-04T15:26:02.000-06:00` (hora de México). El web sigue recibiendo la `Z` de siempre. El `fecha` del histórico es hora de pared sin zona. Los parámetros de consulta del histórico van en hora de pared, `YYYY-MM-DD HH:mm:ss`. `occurredAt` de los avisos de push es UTC real (`Z`) |
 | **Caché** | Todas las respuestas de `/api` llevan `Cache-Control: no-store` (B3). La app conserva su cache-buster |
 | **Errores** | `401` token vencido o inválido · `403` rol sin permiso · `404` fuera de su alcance o inexistente · `400` parámetros inválidos · `429` throttle. El cuerpo trae `{ statusCode, message }` |
 | **Roles con acceso a la app** | 6 y 9. Otros roles pueden entrar, pero la app es para cliente; si un rol 1–5 entra, ve toda la flota (no se recomienda) |
@@ -121,7 +121,7 @@ Revoca la sesión de refresh. Antes de salir, la app debe dar de baja su suscrip
 | `economico` | string \| null | Etiqueta corta |
 | `imei` | string | Siempre texto, nunca número (algunos IMEI empiezan con ceros) |
 | `lat`, `lng` | number \| null | **`null` = sin GPS válido.** No se dibuja marcador; la app muestra "Sin ubicación". Nunca inventar una posición |
-| `fechaHora` | ISO UTC | Última posición |
+| `fechaHora` | ISO con `-06:00` | Última posición |
 | `velocidad`, `direccion` | number \| null | km/h y grados |
 | `estado` | number \| null | Catálogo de Next 0–11 (§2.3) |
 | `ignicion` | 0 \| 1 \| null | **`null` = sin dato.** No es "apagado" |
@@ -187,7 +187,7 @@ Socket.IO, namespace `/monitoreo`.
 `GET /api/monitoreo/:idInstalacion/historico?fechaInicio=2026-12-04 00:00:00&fechaFinal=2026-12-04 23:59:59`
 
 - Responde `{ "totalDistancia": 12.34, "posiciones": [ … ] }`, ordenado **del más reciente al más antiguo**.
-- **Cada punto:** `id`, `fecha` (hora de pared, `2026-12-04T13:30:12`), `fechaHora` (ISO UTC), `lat`, `lng`, `velocidad`, `direccion`, `ignicion`, `estado`, `idEvento`, `nombreEvento`, `bateria`, `totalDistancia` (km acumulados) y `rutaFoto…`/`rutaVideo…` (para (b), hoy se ignoran).
+- **Cada punto:** `id`, `fecha` (hora de pared, `2026-12-04T13:30:12`), `fechaHora` (ISO con `-06:00`), `lat`, `lng`, `velocidad`, `direccion`, `ignicion`, `estado`, `idEvento`, `nombreEvento`, `bateria`, `totalDistancia` (km acumulados) y `rutaFoto…`/`rutaVideo…` (para (b), hoy se ignoran).
 - **Rango:**
   - con rol 6 o 9, el máximo es **31 días** (B6); si se pasa, responde `400`;
   - si la fecha inicial es mayor que la final, también `400`.
@@ -299,6 +299,7 @@ Las 6 familias que hoy ofrece la app (`panic`, `geofence`, `stopped_over_thresho
 | B8 | Eventos `notificacion.*` en RabbitMQ con destinatarios (`NOTIFICACIONES_APP_ENABLED`, apagado por omisión) | Ninguno: es un publicador más. Si RabbitMQ no está, el aviso se pierde (no hay outbox): un aviso viejo ya no sirve |
 | B9 | Nginx de `nextapp.springtelecom.mx`: `/` sirve la app; `/api/push/` → motor push; `/api/` y `/socket.io/` → NextAPI; `build_info.json` y `push-sw.js` con `no-store` | Ninguno. Lo corre Israel con los comandos que le paso |
 | B10 | Login con PIN solo para el rol 7 (los demás roles usan el PIN solo para confirmar acciones) | Revisar antes que ningún rol distinto al 7 entre con PIN hoy |
+| B12 | Fechas con su zona real para la sesión de la app (interceptor HTTP + salas `app:instalacion:<id>` en el socket) | Ninguno: el web no cambia |
 | B11 | Aparte: `/productos/vehiculos/list` filtra a los roles 7 y 9 por sus asignaciones | Error actual del web; se corrige solo |
 
 Cada cambio lleva pruebas. Van a `dev-isra` y se despliegan con los comandos en orden para Israel.
