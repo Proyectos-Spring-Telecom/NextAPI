@@ -18,5 +18,8 @@ describe('MonitoreoGateway: salas de NextApp', () => {
     emitidos.length = 0;
     g.emitActualizacion(8, { idInstalacion: 8 } as never);
     expect(emitidos.map((e) => e[0])).toEqual(['instalacion:8']);
+    emitidos.length = 0;
+    g.emitConsolaActualizacion(7, { idInstalacion: 7 } as never);
+    expect(emitidos.map((e) => e[0])).toEqual(['instalacion:7']);
   });
 });

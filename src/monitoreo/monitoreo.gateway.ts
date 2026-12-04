@@ -153,6 +153,9 @@ export interface ComandoActualizacionEvento {
 /** Quién ve los comandos de una instalación, igual que su `GET …/comandos`. */
 export type AudienciaComando = 'operacion' | 'operacion_y_cliente';
 
+/** Eventos que NextApp no usa (la consola de monitoreo): no se le mandan. */
+const EVENTOS_SOLO_WEB: ReadonlySet<string> = new Set(['consola:actualizacion']);
+
 /** Handshake de NextApp (`auth.cliente` o `?cliente=nextapp`): sin `conexion:consola`. */
 export function esClienteApp(client: Pick<Socket, 'handshake'>): boolean {
   const h = client.handshake as { auth?: Record<string, unknown>; query?: Record<string, unknown> } | undefined;
@@ -483,7 +486,9 @@ export class MonitoreoGateway
       // Solo si hay alguna app escuchando esa instalación (la copia con zona cuesta).
       const salaApp = this.roomInstalacionApp(idInstalacion);
       const rooms = (this.server as unknown as { adapter?: { rooms?: Map<string, Set<string>> } })?.adapter?.rooms;
-      if (rooms?.get(salaApp)?.size) this.server.to(salaApp).emit(event, aZonaPared(payload));
+      if (rooms?.get(salaApp)?.size && !EVENTOS_SOLO_WEB.has(event)) {
+        this.server.to(salaApp).emit(event, aZonaPared(payload));
+      }
     } catch (error) {
       this.logger.error(
         `Error emitiendo ${event} instalacion=${idInstalacion}: ${(error as Error)?.message}`,
