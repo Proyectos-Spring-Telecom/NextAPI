@@ -63,6 +63,8 @@ import {
 } from './trackcam-gateway.client';
 import { TramosInstalacionService } from 'src/motor-activos/tramos-instalacion.service';
 import { condicionTramos, recortarTramos } from 'src/motor-activos/tramos-instalacion';
+import { clasificarEventoIa, IDS_EVENTOS_IA } from './eventos-ia.util';
+import { nombreEventoDe } from './monitoreo.mapper';
 
 type TrackcamInstalacionDevice = {
   idInstalacion: number;
@@ -733,6 +735,71 @@ export class MonitoreoService {
    * Histórico de un vehículo con varias instalaciones activas (fase C): el de
    * cada instalación visible, cada punto con su fuente (clase del equipo).
    */
+  /**
+   * Eventos de IA de una instalación (ADAS, DSM, conducción, técnicos) en un rango:
+   * mismo alcance, tramos de vigencia y tope de 31 días (roles 6 y 9) que el histórico.
+   * Más reciente primero, con su clasificación, posición y fotos (solo el sobrecupo trae).
+   */
+  async eventosIa(idInstalacion: number, fechaInicioRaw: string, fechaFinalRaw: string, alcance: UsuarioAlcance) {
+    await this.tenantFilter.assertInstalacionVisible(alcance, idInstalacion);
+    let inicio: string;
+    let fin: string;
+    try {
+      inicio = parseFechaHistorico(fechaInicioRaw);
+      fin = parseFechaHistorico(fechaFinalRaw);
+    } catch {
+      throw new BadRequestException('fechaInicio / fechaFinal tienen un formato inválido');
+    }
+    if (inicio > fin) throw new BadRequestException('fechaInicio no puede ser posterior a fechaFinal');
+    const tope = errorTopeHistorico(alcance.rol, inicio, fin);
+    if (tope) throw new BadRequestException(tope);
+    const tramos = recortarTramos(await this.tramos.tramosDeInstalacion(idInstalacion), inicio, fin);
+    if (!tramos.length) return { data: [], resumen: [] };
+    const enTramos = condicionTramos('p', tramos);
+    const filas = await this.posicionesRepo
+      .createQueryBuilder('p')
+      .leftJoin(Fotos, 'f1', 'f1.id = p.idFoto1')
+      .leftJoin(Fotos, 'f2', 'f2.id = p.idFoto2')
+      .leftJoin(Fotos, 'f3', 'f3.id = p.idFoto3')
+      .select([
+        'p.id AS id', 'p.fechaHora AS fechaHora', 'p.idEvento AS idEvento', 'p.estado AS estado',
+        'p.lat AS lat', 'p.lng AS lng', 'p.velocidad AS velocidad',
+        'f1.ruta AS f1', 'f2.ruta AS f2', 'f3.ruta AS f3',
+      ])
+      .where(enTramos.sql, enTramos.params)
+      .andWhere('p.idEvento IN (:...ids)', { ids: [...IDS_EVENTOS_IA] })
+      .orderBy('p.fechaHora', 'DESC')
+      .addOrderBy('p.id', 'DESC')
+      .limit(2000)
+      .getRawMany<Record<string, unknown>>();
+    const conteo = new Map<number, number>();
+    const data = filas.map((r) => {
+      const idEvento = Number(r.idEvento);
+      conteo.set(idEvento, (conteo.get(idEvento) ?? 0) + 1);
+      const clase = clasificarEventoIa(idEvento)!;
+      const fotos = [[1, r.f1], [2, r.f2], [3, r.f3]]
+        .filter(([, u]) => typeof u === 'string' && u !== '')
+        .map(([canal, url]) => ({ canal: canal as number, url: url as string }));
+      return {
+        idPosicion: Number(r.id),
+        fechaHora: r.fechaHora,
+        idEvento,
+        nombreEvento: nombreEventoDe(idEvento),
+        categoria: clase.categoria,
+        nivel: clase.nivel,
+        estado: r.estado != null ? Number(r.estado) : null,
+        lat: r.lat != null ? Number(r.lat) : null,
+        lng: r.lng != null ? Number(r.lng) : null,
+        velocidad: r.velocidad != null ? Number(r.velocidad) : null,
+        fotos,
+      };
+    });
+    const resumen = [...conteo.entries()]
+      .map(([idEvento, total]) => ({ idEvento, nombreEvento: nombreEventoDe(idEvento), ...clasificarEventoIa(idEvento)!, total }))
+      .sort((a, b) => b.total - a.total);
+    return { data, resumen };
+  }
+
   async historicoProducto(
     idProducto: number,
     fechaInicioRaw: string,

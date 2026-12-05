@@ -275,6 +275,25 @@ export class MonitoreoController {
     return this.monitoreoService.historicoProducto(idProducto, query.fechaInicio, query.fechaFinal, req.user);
   }
 
+  @Get(':idInstalacion/eventos-ia')
+  @ApiOperation({
+    summary: 'Histórico de eventos de IA de la TrackCam (ADAS, DSM, conducción, técnicos)',
+    description: [
+      'Solo las posiciones cuyo `idEvento` es una alerta de IA (docs/alertas-ia-trackcam.md §3), más reciente primero (máx. 2000).',
+      'Cada evento: `idPosicion`, `fechaHora`, `idEvento`, `nombreEvento`, `categoria` (conductor|entorno|conduccion|tecnico),',
+      '`nivel` (urgente|aviso|informativo|tecnico), `estado`, `lat`, `lng`, `velocidad`, `fotos: [{ canal, url }]` (solo el sobrecupo trae).',
+      '`resumen`: conteo por evento. Mismo alcance, vigencia y tope de 31 días (roles 6 y 9) que `/historico`.',
+    ].join(' '),
+  })
+  @ApiParam({ name: 'idInstalacion', type: Number })
+  async findEventosIa(
+    @Param('idInstalacion', ParseIntPipe) idInstalacion: number,
+    @Query() query: FilterHistoricoMonitoreoDto,
+    @Request() req,
+  ) {
+    return this.monitoreoService.eventosIa(idInstalacion, query.fechaInicio, query.fechaFinal, req.user);
+  }
+
   @Get(':idInstalacion/historico')
   @ApiOperation({
     summary: 'Histórico de posiciones por instalación',
