@@ -70,7 +70,8 @@ export class NotificacionesAppService {
           codigoTipoDispositivo: ctx.codigoTipoDispositivo,
           label: ctx.label,
         },
-        deepLink: `/vehicle/${ctx.idInstalacion}`,
+        // Alerta de IA: directo a la pestaña «Alertas IA» de la cámara; el resto, al detalle de la unidad.
+        deepLink: aviso.type === 'alerta.ia' ? `/camara/${ctx.idInstalacion}?tab=alertas` : `/vehicle/${ctx.idInstalacion}`,
         position: aviso.position ?? null,
         data: aviso.data ?? {},
       };

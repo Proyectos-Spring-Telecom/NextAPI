@@ -97,6 +97,15 @@ describe('NotificacionesAppService.publicar', () => {
     expect(usuariosSql[1]).toEqual([33, 2, 1000192]);
   });
 
+  it('alerta.ia lleva a la pestaña de alertas de la cámara y conserva su data', async () => {
+    const t = armar({ ctx: { ...ctx, codigo: 'TRACKCAM' }, usuarios: [48] });
+    const data = { idPosicion: 9, idEvento: 21, nombreEvento: 'Fatiga', categoria: 'conductor', nivel: 'aviso' };
+    expect(await t.svc.publicar({ type: 'alerta.ia', imei: '1', data })).toBe(true);
+    const [rk, body] = t.publicadas[0];
+    expect(rk).toBe('notificacion.alerta.ia');
+    expect(body).toMatchObject({ deepLink: '/camara/1000192?tab=alertas', data, device: { idInstalacion: 1000192 } });
+  });
+
   it('sin destinatarios, sin instalación activa o apagado → no publica', async () => {
     expect(await armar({ ctx, usuarios: [] }).svc.publicar({ type: 'ignicion.on', imei: '1' })).toBe(false);
     expect(await armar({ ctx: null, usuarios: [1] }).svc.publicar({ type: 'ignicion.on', imei: '1' })).toBe(false);
