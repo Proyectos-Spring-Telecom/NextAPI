@@ -15,6 +15,9 @@ describe('monitoreo:media', () => {
     expect(origenMedia(10)).toBe('alarma');
     expect(origenMedia(0)).toBe('otra');
     expect(origenMedia(null)).toBe('otra');
+    expect(origenMedia(0, 'manual')).toBe('solicitud');
+    expect(origenMedia(0, 'scheduled')).toBe('politica');
+    expect(origenMedia(0, 'panic')).toBe('alarma');
   });
 
   it('emite a la sala de la instalación con URLs y fecha; sin media no emite', async () => {

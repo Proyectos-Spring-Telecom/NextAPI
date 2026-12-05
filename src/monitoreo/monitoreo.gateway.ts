@@ -154,8 +154,19 @@ export interface ComandoActualizacionEvento {
 /** Quién ve los comandos de una instalación, igual que su `GET …/comandos`. */
 export type AudienciaComando = 'operacion' | 'operacion_y_cliente';
 
-/** `alarma` si la posición está en un estado de alerta (2, 3, 8, 10, 11); si no, `otra`. */
-export function origenMedia(estado: number | null): 'alarma' | 'otra' {
+/**
+ * Origen de una foto o clip: el `trigger` del gateway TrackCam cuando viene
+ * (`manual` → solicitud de un usuario, `alarm`/`panic` → alarma, `scheduled` → política);
+ * sin trigger (Syrus u otros), `alarma` si la posición está en estado de alerta y si no `otra`.
+ */
+export function origenMedia(
+  estado: number | null,
+  trigger?: string | null,
+): 'alarma' | 'solicitud' | 'politica' | 'otra' {
+  const t = String(trigger ?? '').toLowerCase();
+  if (t === 'manual') return 'solicitud';
+  if (t === 'alarm' || t === 'panic') return 'alarma';
+  if (t === 'scheduled') return 'politica';
   return estado != null && [2, 3, 8, 10, 11].includes(estado) ? 'alarma' : 'otra';
 }
 
@@ -367,9 +378,9 @@ export class MonitoreoGateway
    * Evento: `monitoreo:media` — llegó una foto o un clip a la instalación (TrackCam, Syrus).
    * `{ idInstalacion, idPosicion, fechaHora, estado, idEvento, nombreEvento, origen, fotos: [{ canal, url }], videos: [{ canal, url }] }`
    * (canal 1–3 = Foto1..3 / Video1..3 del mismo instante; null = equipo de una sola cámara),
-   * `origen` = `alarma` (estado de alerta o evento de alarma) | `otra` (política, solicitud). Nunca falla.
+   * `origen` = `alarma` | `solicitud` (la pidió un usuario) | `politica` (automática) | `otra` (sin dato). Nunca falla.
    */
-  async notificarMedia(imei: string, idPosicion: number): Promise<void> {
+  async notificarMedia(imei: string, idPosicion: number, trigger?: string | null): Promise<void> {
     try {
       const media = await this.monitoreoService.mediaDePosicion(idPosicion);
       if (!media) return;
@@ -382,7 +393,7 @@ export class MonitoreoGateway
         estado: media.estado,
         idEvento: media.idEvento,
         nombreEvento: nombreEventoDe(media.idEvento),
-        origen: origenMedia(media.estado),
+        origen: origenMedia(media.estado, trigger),
         fotos: media.fotos,
         videos: media.videos,
       });
