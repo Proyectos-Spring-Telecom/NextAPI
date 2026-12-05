@@ -806,28 +806,35 @@ export class MonitoreoService {
 
   /**
    * Fotos y videos de una posición, para el aviso `monitoreo:media`.
-   * URLs públicas y absolutas (Fotos.Ruta / Videos.Ruta, sin vencimiento); null si la posición no trae media.
+   * URLs públicas y absolutas (Fotos.Ruta / Videos.Ruta, sin vencimiento) con su canal (1–3; null = cámara única); null si la posición no trae media.
    */
   async mediaDePosicion(idPosicion: number): Promise<{
     idPosicion: number;
     fechaHora: Date | string | null;
     estado: number | null;
     idEvento: number | null;
-    fotos: string[];
-    videos: string[];
+    fotos: Array<{ canal: number | null; url: string }>;
+    videos: Array<{ canal: number | null; url: string }>;
   } | null> {
     const [p]: Array<Record<string, unknown>> = await this.posicionesRepo.query(
       `SELECT p.Id AS id, p.FechaHora AS fechaHora, p.Estado AS estado, p.IdEvento AS idEvento,
-              f1.Ruta AS f1, f2.Ruta AS f2, f3.Ruta AS f3, v1.Ruta AS v1, v2.Ruta AS v2, v3.Ruta AS v3
+              f0.Ruta AS f0, f1.Ruta AS f1, f2.Ruta AS f2, f3.Ruta AS f3, v1.Ruta AS v1, v2.Ruta AS v2, v3.Ruta AS v3
          FROM Posiciones p
+         LEFT JOIN Fotos f0 ON f0.Id = p.IdFoto
          LEFT JOIN Fotos f1 ON f1.Id = p.IdFoto1 LEFT JOIN Fotos f2 ON f2.Id = p.IdFoto2 LEFT JOIN Fotos f3 ON f3.Id = p.IdFoto3
          LEFT JOIN Videos v1 ON v1.Id = p.IdVideo1 LEFT JOIN Videos v2 ON v2.Id = p.IdVideo2 LEFT JOIN Videos v3 ON v3.Id = p.IdVideo3
         WHERE p.Id = ?`,
       [idPosicion],
     );
     if (!p) return null;
-    const fotos = [p.f1, p.f2, p.f3].filter((x): x is string => typeof x === 'string' && x !== '');
-    const videos = [p.v1, p.v2, p.v3].filter((x): x is string => typeof x === 'string' && x !== '');
+    const conCanal = (pares: Array<[number | null, unknown]>) =>
+      pares
+        .filter(([, url]) => typeof url === 'string' && url !== '')
+        .map(([canal, url]) => ({ canal, url: url as string }));
+    // Foto1..3 / Video1..3 = canal 1..3 del mismo instante; IdFoto (sin número) = equipo de una sola cámara.
+    const numeradas = conCanal([[1, p.f1], [2, p.f2], [3, p.f3]]);
+    const fotos = numeradas.length ? numeradas : conCanal([[null, p.f0]]);
+    const videos = conCanal([[1, p.v1], [2, p.v2], [3, p.v3]]);
     if (!fotos.length && !videos.length) return null;
     return {
       idPosicion: Number(p.id),

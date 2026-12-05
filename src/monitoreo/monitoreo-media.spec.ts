@@ -22,7 +22,7 @@ describe('monitoreo:media', () => {
     const servicio = {
       mediaDePosicion: jest.fn().mockResolvedValueOnce({
         idPosicion: 55, fechaHora: new Date('2026-12-04T15:00:00.000Z'), estado: 2, idEvento: 1,
-        fotos: ['https://springtelecom.mx/trackcam/data/a.jpg'], videos: [],
+        fotos: [{ canal: 2, url: 'https://springtelecom.mx/trackcam/data/a.jpg' }], videos: [],
       }).mockResolvedValueOnce(null),
       obtenerPorImei: jest.fn().mockResolvedValue({ idInstalacion: 7 }),
     };
@@ -34,7 +34,7 @@ describe('monitoreo:media', () => {
     await g.notificarMedia('123', 55);
     expect(emitidos).toEqual([[
       'instalacion:7', 'monitoreo:media',
-      expect.objectContaining({ idInstalacion: 7, idPosicion: 55, origen: 'alarma', fotos: ['https://springtelecom.mx/trackcam/data/a.jpg'], fechaHora: '2026-12-04T15:00:00.000Z' }),
+      expect.objectContaining({ idInstalacion: 7, idPosicion: 55, origen: 'alarma', fotos: [{ canal: 2, url: 'https://springtelecom.mx/trackcam/data/a.jpg' }], fechaHora: '2026-12-04T15:00:00.000Z' }),
     ]]);
     emitidos.length = 0;
     await g.notificarMedia('123', 56);

@@ -365,7 +365,8 @@ export class MonitoreoGateway
 
   /**
    * Evento: `monitoreo:media` — llegó una foto o un clip a la instalación (TrackCam, Syrus).
-   * `{ idInstalacion, idPosicion, fechaHora, estado, idEvento, nombreEvento, origen, fotos[], videos[] }`,
+   * `{ idInstalacion, idPosicion, fechaHora, estado, idEvento, nombreEvento, origen, fotos: [{ canal, url }], videos: [{ canal, url }] }`
+   * (canal 1–3 = Foto1..3 / Video1..3 del mismo instante; null = equipo de una sola cámara),
    * `origen` = `alarma` (estado de alerta o evento de alarma) | `otra` (política, solicitud). Nunca falla.
    */
   async notificarMedia(imei: string, idPosicion: number): Promise<void> {
