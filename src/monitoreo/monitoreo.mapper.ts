@@ -2,6 +2,7 @@ import { EnumTipoProducto } from 'src/common/estatus.enum';
 import { imeiToString } from 'src/common/imei.util';
 import { mapUltimoEvento } from 'src/alarmas/alarmas-mapper';
 import { nombreCatEvento } from 'src/common/cat-eventos.enum';
+import { clasificarEventoIa, type CategoriaIa, type NivelIa } from './eventos-ia.util';
 
 export function num(value: unknown): number | null {
   if (value == null || value === '') {
@@ -48,6 +49,8 @@ export type TelemetriaUltimaPosicion = {
   idEvento: number | null;
   /** Texto del catálogo de eventos para `idEvento` (p. ej. "Caída", "SOS"); null sin evento. */
   nombreEvento: string | null;
+  /** Si `idEvento` es una alerta de IA de la TrackCam: su categoría y nivel; null si no. */
+  eventoIa: { categoria: CategoriaIa; nivel: NivelIa } | null;
   idFoto: number | null;
   fhRegistro: string | null;
   bateria: number | null;
@@ -94,6 +97,7 @@ export function mapTelemetriaUltimaPosicion(
     energia: num(row.upEnergia),
     idEvento: num(row.upIdEvento),
     nombreEvento: nombreEventoDe(num(row.upIdEvento)),
+    eventoIa: clasificarEventoIa(num(row.upIdEvento)),
     idFoto: num(row.upIdFoto),
     fhRegistro: toIso(row.upFhRegistro as string | Date | null | undefined),
     bateria: num(row.upBateria),
