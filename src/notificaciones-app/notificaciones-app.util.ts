@@ -7,6 +7,7 @@
  */
 export type TipoNotificacion =
   | 'alerta.primaria'
+  | 'alerta.ia'
   | 'geocerca.salida'
   | 'detenido.30'
   | 'detenido.60'
@@ -16,6 +17,18 @@ export type TipoNotificacion =
   | 'ignicion.off';
 
 export type EstadoIgnicion = { estado: number | null; ignicion: number | null };
+
+/**
+ * Alerta de IA de la TrackCam que merece aviso: solo niveles urgente y aviso.
+ * Las informativas y las técnicas se ven en el histórico (`/eventos-ia`), no
+ * despiertan al teléfono. Devuelve null si no aplica.
+ */
+export function alertaIaNotificable(
+  clasificacion: { categoria: string; nivel: string } | null,
+): { categoria: string; nivel: string } | null {
+  if (!clasificacion) return null;
+  return clasificacion.nivel === 'urgente' || clasificacion.nivel === 'aviso' ? clasificacion : null;
+}
 
 const DETENIDO: Record<number, TipoNotificacion> = { 4: 'detenido.30', 5: 'detenido.60', 6: 'detenido.90' };
 

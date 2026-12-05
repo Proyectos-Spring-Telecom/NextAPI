@@ -1,5 +1,7 @@
 import { NotificacionesAppService } from 'src/notificaciones-app/notificaciones-app.service';
-import { EstadoIgnicion, transicionesNotificables, TipoNotificacion } from 'src/notificaciones-app/notificaciones-app.util';
+import { alertaIaNotificable, EstadoIgnicion, transicionesNotificables, TipoNotificacion } from 'src/notificaciones-app/notificaciones-app.util';
+import { clasificarEventoIa } from 'src/monitoreo/eventos-ia.util';
+import { nombreEventoDe } from 'src/monitoreo/monitoreo.mapper';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { EstatusEnum, TIPOS_DISPOSITIVO_TIEMPO_DETENIDO } from 'src/common/estatus.enum';
@@ -236,6 +238,23 @@ export class PosicionIngestService {
           imei: req.imei,
           position: { lat: posicionData.lat ?? null, lng: posicionData.lng ?? null, velocidad: posicionData.velocidad ?? null },
           data: { idPosicion: result.posicionId, estado: posicionData.estado ?? null },
+        });
+      }
+      const ia = conAvisos ? alertaIaNotificable(clasificarEventoIa(posicionData.idEvento ?? null)) : null;
+      if (ia) {
+        // El gateway ya agrupa los episodios (primera de cada 60 s), así que llega una por alerta real.
+        void this.notificaciones?.publicar({
+          type: 'alerta.ia',
+          idInstalacion: req.idInstalacion ?? null,
+          imei: req.imei,
+          position: { lat: posicionData.lat ?? null, lng: posicionData.lng ?? null, velocidad: posicionData.velocidad ?? null },
+          data: {
+            idPosicion: result.posicionId,
+            idEvento: posicionData.idEvento ?? null,
+            nombreEvento: nombreEventoDe(posicionData.idEvento ?? null),
+            categoria: ia.categoria,
+            nivel: ia.nivel,
+          },
         });
       }
       if (abreIncidente) {

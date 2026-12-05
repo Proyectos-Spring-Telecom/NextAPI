@@ -1,7 +1,8 @@
 jest.mock('src/messaging/core/rabbitmq.connection.service', () => ({ RabbitMqConnectionService: class {} }));
 jest.mock('src/monitoreo/monitoreo.gateway', () => ({ MonitoreoGateway: class {} }));
 import { NotificacionesAppService } from './notificaciones-app.service';
-import { kindDeProducto, transicionesNotificables } from './notificaciones-app.util';
+import { alertaIaNotificable, kindDeProducto, transicionesNotificables } from './notificaciones-app.util';
+import { clasificarEventoIa } from '../monitoreo/eventos-ia.util';
 
 describe('transicionesNotificables', () => {
   const t = (a: [number | null, number | null], b: [number | null, number | null]) =>
@@ -38,6 +39,23 @@ describe('transicionesNotificables', () => {
 
   it('kind por tipo de producto; panel fuera de (a)', () => {
     expect([1, 2, 4, 3].map(kindDeProducto)).toEqual(['vehiculo', 'activo', 'persona', null]);
+  });
+});
+
+describe('alertaIaNotificable', () => {
+  it('avisa las urgentes y las de aviso', () => {
+    expect(alertaIaNotificable(clasificarEventoIa(20))).toEqual({ categoria: 'conductor', nivel: 'urgente' });
+    expect(alertaIaNotificable(clasificarEventoIa(21))?.nivel).toBe('aviso');
+    expect(alertaIaNotificable(clasificarEventoIa(12))?.categoria).toBe('entorno');
+  });
+  it('no avisa las informativas ni las técnicas', () => {
+    expect(alertaIaNotificable(clasificarEventoIa(28))).toBeNull();
+    expect(alertaIaNotificable(clasificarEventoIa(27))).toBeNull();
+    expect(alertaIaNotificable(clasificarEventoIa(31))).toBeNull();
+  });
+  it('un evento que no es de IA no avisa', () => {
+    expect(alertaIaNotificable(clasificarEventoIa(1))).toBeNull();
+    expect(alertaIaNotificable(clasificarEventoIa(null))).toBeNull();
   });
 });
 
