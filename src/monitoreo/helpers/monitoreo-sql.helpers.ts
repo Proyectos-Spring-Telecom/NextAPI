@@ -130,6 +130,8 @@ export function applyMonitoreoListSelect(
     'up.movimiento AS upMovimiento',
     'up.combustible AS upCombustible',
     'up.detenidoDesde AS upDetenidoDesde',
+    'up.fuentePosicion AS upFuentePosicion',
+    'up.radioM AS upRadioM',
 
     'uea.id AS ueaId',
     'uea.idEventoAlarma AS ueaIdEventoAlarma',

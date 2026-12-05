@@ -1,6 +1,7 @@
 import { EnumTipoProducto } from 'src/common/estatus.enum';
 import { imeiToString } from 'src/common/imei.util';
 import { mapUltimoEvento } from 'src/alarmas/alarmas-mapper';
+import { nombreCatEvento } from 'src/common/cat-eventos.enum';
 
 export function num(value: unknown): number | null {
   if (value == null || value === '') {
@@ -45,6 +46,8 @@ export type TelemetriaUltimaPosicion = {
   alarma2: number | null;
   energia: number | null;
   idEvento: number | null;
+  /** Texto del catálogo de eventos para `idEvento` (p. ej. "Caída", "SOS"); null sin evento. */
+  nombreEvento: string | null;
   idFoto: number | null;
   fhRegistro: string | null;
   bateria: number | null;
@@ -56,7 +59,20 @@ export type TelemetriaUltimaPosicion = {
   nivelCombustible: number | null;
   /** Desde cuándo cuenta el tiempo detenido (Estado 4/5/6); null si se está moviendo. */
   detenidoDesde: string | null;
+  /**
+   * Origen de la ubicación (`FuentePosicion`): 0 GPS, 1 WiFi, 2 antena, 4 teléfono;
+   * null = el equipo no lo informa (AVL/cámaras con GPS). 1, 2 y 4 traen `radioM`.
+   */
+  fuentePosicion: number | null;
+  /** Radio en metros de una ubicación aproximada (WiFi, antena, teléfono); null si es GPS. */
+  radioM: number | null;
 };
+
+/** Nombre del catálogo; un id fuera del catálogo sale como "Evento N" (nunca vacío si hay id). */
+export function nombreEventoDe(idEvento: number | null): string | null {
+  if (idEvento == null) return null;
+  return nombreCatEvento(idEvento) ?? `Evento ${idEvento}`;
+}
 
 export function mapTelemetriaUltimaPosicion(
   row: Record<string, unknown>,
@@ -77,6 +93,7 @@ export function mapTelemetriaUltimaPosicion(
     alarma2: num(row.upAlarma2),
     energia: num(row.upEnergia),
     idEvento: num(row.upIdEvento),
+    nombreEvento: nombreEventoDe(num(row.upIdEvento)),
     idFoto: num(row.upIdFoto),
     fhRegistro: toIso(row.upFhRegistro as string | Date | null | undefined),
     bateria: num(row.upBateria),
@@ -87,6 +104,8 @@ export function mapTelemetriaUltimaPosicion(
     combustible,
     nivelCombustible: combustible,
     detenidoDesde: toIso(row.upDetenidoDesde as string | Date | null | undefined),
+    fuentePosicion: num(row.upFuentePosicion),
+    radioM: num(row.upRadioM),
   };
 }
 

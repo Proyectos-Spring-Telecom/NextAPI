@@ -1,3 +1,4 @@
+import { nombreEventoDe, toIso } from './monitoreo.mapper';
 import { aZonaPared } from 'src/common/zona-pared.util';
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -152,6 +153,11 @@ export interface ComandoActualizacionEvento {
 
 /** Quién ve los comandos de una instalación, igual que su `GET …/comandos`. */
 export type AudienciaComando = 'operacion' | 'operacion_y_cliente';
+
+/** `alarma` si la posición está en un estado de alerta (2, 3, 8, 10, 11); si no, `otra`. */
+export function origenMedia(estado: number | null): 'alarma' | 'otra' {
+  return estado != null && [2, 3, 8, 10, 11].includes(estado) ? 'alarma' : 'otra';
+}
 
 /** Eventos que NextApp no usa (la consola de monitoreo): no se le mandan. */
 const EVENTOS_SOLO_WEB: ReadonlySet<string> = new Set(['consola:actualizacion']);
@@ -354,6 +360,33 @@ export class MonitoreoGateway
       this.logger.error(
         `Error notificando imei ${imei}: ${(error as Error)?.message}`,
       );
+    }
+  }
+
+  /**
+   * Evento: `monitoreo:media` — llegó una foto o un clip a la instalación (TrackCam, Syrus).
+   * `{ idInstalacion, idPosicion, fechaHora, estado, idEvento, nombreEvento, origen, fotos[], videos[] }`,
+   * `origen` = `alarma` (estado de alerta o evento de alarma) | `otra` (política, solicitud). Nunca falla.
+   */
+  async notificarMedia(imei: string, idPosicion: number): Promise<void> {
+    try {
+      const media = await this.monitoreoService.mediaDePosicion(idPosicion);
+      if (!media) return;
+      const item = await this.monitoreoService.obtenerPorImei(imei);
+      if (!item) return;
+      this.safeEmit(item.idInstalacion, 'monitoreo:media', {
+        idInstalacion: item.idInstalacion,
+        idPosicion: media.idPosicion,
+        fechaHora: toIso(media.fechaHora),
+        estado: media.estado,
+        idEvento: media.idEvento,
+        nombreEvento: nombreEventoDe(media.idEvento),
+        origen: origenMedia(media.estado),
+        fotos: media.fotos,
+        videos: media.videos,
+      });
+    } catch (error) {
+      this.logger.error(`Error notificando media imei ${imei}: ${(error as Error)?.message}`);
     }
   }
 

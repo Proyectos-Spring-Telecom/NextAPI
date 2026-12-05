@@ -204,6 +204,9 @@ export class PosicionIngestService {
 
     if (!result.duplicate && result.posicionId != null) {
       void this.monitoreoGateway.notificarImei(req.imei);
+      const conMedia = [posicionData.idFoto1, posicionData.idFoto2, posicionData.idFoto3,
+        posicionData.idVideo1, posicionData.idVideo2, posicionData.idVideo3].some((x) => x != null);
+      if (conMedia && !req.historico) void this.monitoreoGateway.notificarMedia(req.imei, result.posicionId);
       if (req.historico) return result;
       if (req.idInstalacion != null) {
         // Llegada/salida de puntos de interés y entrada/salida de geocercas

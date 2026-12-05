@@ -804,6 +804,41 @@ export class MonitoreoService {
       .filter((id) => Number.isFinite(id));
   }
 
+  /**
+   * Fotos y videos de una posición, para el aviso `monitoreo:media`.
+   * URLs públicas y absolutas (Fotos.Ruta / Videos.Ruta, sin vencimiento); null si la posición no trae media.
+   */
+  async mediaDePosicion(idPosicion: number): Promise<{
+    idPosicion: number;
+    fechaHora: Date | string | null;
+    estado: number | null;
+    idEvento: number | null;
+    fotos: string[];
+    videos: string[];
+  } | null> {
+    const [p]: Array<Record<string, unknown>> = await this.posicionesRepo.query(
+      `SELECT p.Id AS id, p.FechaHora AS fechaHora, p.Estado AS estado, p.IdEvento AS idEvento,
+              f1.Ruta AS f1, f2.Ruta AS f2, f3.Ruta AS f3, v1.Ruta AS v1, v2.Ruta AS v2, v3.Ruta AS v3
+         FROM Posiciones p
+         LEFT JOIN Fotos f1 ON f1.Id = p.IdFoto1 LEFT JOIN Fotos f2 ON f2.Id = p.IdFoto2 LEFT JOIN Fotos f3 ON f3.Id = p.IdFoto3
+         LEFT JOIN Videos v1 ON v1.Id = p.IdVideo1 LEFT JOIN Videos v2 ON v2.Id = p.IdVideo2 LEFT JOIN Videos v3 ON v3.Id = p.IdVideo3
+        WHERE p.Id = ?`,
+      [idPosicion],
+    );
+    if (!p) return null;
+    const fotos = [p.f1, p.f2, p.f3].filter((x): x is string => typeof x === 'string' && x !== '');
+    const videos = [p.v1, p.v2, p.v3].filter((x): x is string => typeof x === 'string' && x !== '');
+    if (!fotos.length && !videos.length) return null;
+    return {
+      idPosicion: Number(p.id),
+      fechaHora: p.fechaHora as Date | string | null,
+      estado: p.estado != null ? Number(p.estado) : null,
+      idEvento: p.idEvento != null ? Number(p.idEvento) : null,
+      fotos,
+      videos,
+    };
+  }
+
   async obtenerPorInstalacion(
     idInstalacion: number,
   ): Promise<MonitoreoPosicionItem | null> {
