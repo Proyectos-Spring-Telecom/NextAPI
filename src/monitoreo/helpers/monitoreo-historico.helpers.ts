@@ -67,6 +67,8 @@ export type HistoricoPosicionItem = {
   rutaVideo1: string | null;
   rutaVideo2: string | null;
   rutaVideo3: string | null;
+  /** Solo con foto o clip: alarma | solicitud | politica | otra (trigger del gateway); null sin media. */
+  origen?: 'alarma' | 'solicitud' | 'politica' | 'otra' | null;
 };
 
 export type HistoricoMonitoreoResponse = {

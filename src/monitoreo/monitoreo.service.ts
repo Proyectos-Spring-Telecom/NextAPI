@@ -25,6 +25,7 @@ import { Dispositivos } from 'src/entities/Dispositivos';
 import { PuntosInteres } from 'src/entities/PuntosInteres';
 import { Usuarios } from 'src/entities/Usuarios';
 import { Fotos } from 'src/entities/Fotos';
+import { TelemetryIngestLog } from 'src/entities/TelemetryIngestLog';
 import { Videos } from 'src/entities/Videos';
 import { UsuariosInstalaciones } from 'src/entities/UsuariosInstalaciones';
 import { Activos } from 'src/entities/Activos';
@@ -64,6 +65,7 @@ import {
 import { TramosInstalacionService } from 'src/motor-activos/tramos-instalacion.service';
 import { condicionTramos, recortarTramos } from 'src/motor-activos/tramos-instalacion';
 import { clasificarEventoIa, IDS_EVENTOS_IA } from './eventos-ia.util';
+import { origenMedia } from './origen-media.util';
 import { nombreEventoDe } from './monitoreo.mapper';
 
 type TrackcamInstalacionDevice = {
@@ -654,6 +656,8 @@ export class MonitoreoService {
         .leftJoin(Videos, 'vid1', 'vid1.id = p.idVideo1')
         .leftJoin(Videos, 'vid2', 'vid2.id = p.idVideo2')
         .leftJoin(Videos, 'vid3', 'vid3.id = p.idVideo3')
+        // Origen de la foto/clip (trigger del gateway TrackCam) desde la bitácora de ingesta.
+        .leftJoin(TelemetryIngestLog, 'til', 'til.posicionId = p.id AND (p.idFoto1 IS NOT NULL OR p.idVideo1 IS NOT NULL OR p.idFoto IS NOT NULL)')
         .select([
           'p.id AS id',
           'CAST(p.imei AS CHAR) AS imei',
@@ -693,6 +697,7 @@ export class MonitoreoService {
           'vid1.ruta AS rutaVideo1',
           'vid2.ruta AS rutaVideo2',
           'vid3.ruta AS rutaVideo3',
+          "JSON_UNQUOTE(JSON_EXTRACT(til.payloadJson, '$.trigger')) AS triggerMedia",
         ])
         .where(enTramos.sql, enTramos.params)
         .orderBy('p.fechaHora', 'DESC')
@@ -711,6 +716,10 @@ export class MonitoreoService {
 
       const posiciones = posicionesRows.map((row) => {
         const item = mapHistoricoPosicionItem(row, ctx);
+        // Solo las posiciones con foto o clip llevan origen (alarma|solicitud|politica|otra).
+        item.origen = item.rutaFoto1 || item.rutaVideo1 || item.rutaFoto
+          ? origenMedia(item.estado, (row.triggerMedia as string | null) ?? null)
+          : null;
         item.totalDistancia =
           distancia.acumuladoKmPorId.get(item.idPosicion!) ?? null;
         return item;
