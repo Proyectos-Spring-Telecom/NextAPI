@@ -1,4 +1,5 @@
 jest.mock('src/messaging/core/rabbitmq.connection.service', () => ({ RabbitMqConnectionService: class {} }));
+jest.mock('src/monitoreo/monitoreo.gateway', () => ({ MonitoreoGateway: class {} }));
 import { NotificacionesAppService } from './notificaciones-app.service';
 import { kindDeProducto, transicionesNotificables } from './notificaciones-app.util';
 
@@ -50,12 +51,14 @@ describe('NotificacionesAppService.publicar', () => {
       throw new Error(sql);
     });
     const rabbit = { publicarNotificacion: (rk: string, body: Record<string, unknown>) => (publicadas.push([rk, body]), true) };
+    const socketEmitidos: Array<[readonly number[], Record<string, unknown>]> = [];
+    const gateway = { emitNotificacion: (r: readonly number[], e: Record<string, unknown>) => socketEmitidos.push([r, e]) };
     const svc = new NotificacionesAppService(
       { query } as never,
       { get: (k: string) => (k === 'NOTIFICACIONES_APP_ENABLED' ? String(opts.activo ?? true) : undefined) } as never,
-      { get: () => rabbit } as never,
+      { get: (tipo: { name?: string }) => (tipo?.name === 'MonitoreoGateway' ? gateway : rabbit) } as never,
     );
-    return { svc, query, publicadas };
+    return { svc, query, publicadas, socketEmitidos };
   }
   const ctx = { idInstalacion: 1000192, idProducto: 1000177, idCliente: 33, idTipoProducto: 1, codigo: 'AVL', label: 'Barajas' };
 
@@ -64,6 +67,7 @@ describe('NotificacionesAppService.publicar', () => {
     expect(await t.svc.publicar({ type: 'ignicion.on', imei: '1380004011', position: { lat: 18.8, lng: -99.2, velocidad: 0 } })).toBe(true);
     const [rk, body] = t.publicadas[0];
     expect(rk).toBe('notificacion.ignicion.on');
+    expect(t.socketEmitidos).toEqual([[[12, 13], body]]);
     expect(body).toMatchObject({
       type: 'ignicion.on',
       recipients: [12, 13],

@@ -4,6 +4,7 @@ import { ModuleRef } from '@nestjs/core';
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { RabbitMqConnectionService } from 'src/messaging/core/rabbitmq.connection.service';
+import { MonitoreoGateway } from 'src/monitoreo/monitoreo.gateway';
 import { kindDeProducto, TipoNotificacion } from './notificaciones-app.util';
 
 export type AvisoNotificacion = {
@@ -36,6 +37,7 @@ type Contexto = {
 export class NotificacionesAppService {
   private readonly logger = new Logger(NotificacionesAppService.name);
   private rabbit: RabbitMqConnectionService | null | undefined;
+  private gateway: MonitoreoGateway | null | undefined;
 
   constructor(
     private readonly dataSource: DataSource,
@@ -72,6 +74,8 @@ export class NotificacionesAppService {
         position: aviso.position ?? null,
         data: aviso.data ?? {},
       };
+      // App abierta: por Socket.IO a la sala de cada destinatario. App cerrada: Web Push (RabbitMQ → motor).
+      this.socket()?.emitNotificacion(recipients, evento);
       const ok = this.canal()?.publicarNotificacion(`notificacion.${aviso.type}`, evento) ?? false;
       if (!ok) this.logger.warn(`Aviso ${aviso.type} instalacion=${ctx.idInstalacion} sin publicar (RabbitMQ no disponible)`);
       return ok;
@@ -84,6 +88,17 @@ export class NotificacionesAppService {
   /** Varios avisos de la misma unidad (p. ej. detenido y apagado en la misma posición). */
   async publicarVarios(tipos: TipoNotificacion[], base: Omit<AvisoNotificacion, 'type'>): Promise<void> {
     for (const type of tipos) await this.publicar({ ...base, type });
+  }
+
+  private socket(): MonitoreoGateway | null {
+    if (this.gateway === undefined) {
+      try {
+        this.gateway = this.moduleRef.get(MonitoreoGateway, { strict: false });
+      } catch {
+        this.gateway = null;
+      }
+    }
+    return this.gateway ?? null;
   }
 
   private canal(): RabbitMqConnectionService | null {

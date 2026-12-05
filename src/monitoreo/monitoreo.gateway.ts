@@ -391,6 +391,21 @@ export class MonitoreoGateway
     }
   }
 
+  /**
+   * Evento: `notificacion:nueva` — el mismo aviso que va al motor de push (contrato
+   * NextApp §6.1), a la sala de cada destinatario (`usuario:<id>`). Con la app abierta
+   * se muestra dentro; Web Push cubre la app cerrada. Nunca falla.
+   */
+  emitNotificacion(recipients: readonly number[], evento: Record<string, unknown>): void {
+    const salas = recipients.filter((id) => Number(id) > 0).map((id) => roomUsuario(Number(id)));
+    if (!salas.length) return;
+    try {
+      this.server?.to(salas).emit('notificacion:nueva', evento);
+    } catch (error) {
+      this.logger.error(`Error emitiendo notificacion:nueva: ${(error as Error)?.message}`);
+    }
+  }
+
   /** Evento: `monitoreo:sin-reporte` (mismas salas que `monitoreo:actualizacion`). */
   emitSinReporte(idInstalacion: number, evento: SinReporteEvento) {
     this.safeEmit(idInstalacion, 'monitoreo:sin-reporte', evento);
