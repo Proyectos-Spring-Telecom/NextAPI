@@ -1,3 +1,4 @@
+import { nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
 import { protocoloUbicar } from 'src/comandos/ubicar';
 import { funcionesEquipo, type FuncionesEquipo } from 'src/instalaciones/funciones/funciones-instalacion.util';
 import { EnumTipoProducto } from 'src/common/estatus.enum';
@@ -211,6 +212,27 @@ export type MonitoreoPosicionItem =
   | MonitoreoPersonaItem
   | MonitoreoInmuebleItem;
 
+/** Una última posición «en movimiento» deja de serlo si pasan estos minutos sin reportar. */
+export const MOVIMIENTO_VIGENTE_MIN = 11;
+
+/**
+ * Desde cuándo la unidad está sin reportar: el episodio abierto del scheduler o,
+ * si la última posición la dejó en movimiento (velocidad > 0 o ignición
+ * encendida) y ya pasaron MOVIMIENTO_VIGENTE_MIN, esa misma fecha. El scheduler
+ * solo abre episodio a partir de 20 km/h; una unidad que se calló a 6 km/h seguía
+ * saliendo «En movimiento» con una hora de horas atrás (Israel, 6/12/2026).
+ */
+export function sinReporteEfectivo(row: Record<string, unknown>, ahora: Date = nowMexicoCityAsUtcDate()): Date | string | null {
+  if (row.sinReporteDesde != null && String(row.sinReporteDesde).trim() !== '') return row.sinReporteDesde as Date | string;
+  const f = row.upFechaHora as Date | string | null | undefined;
+  if (f == null) return null;
+  const enMovimiento = Number(row.upVelocidad ?? 0) > 0 || Number(row.upIgnicion) === 1;
+  if (!enMovimiento) return null;
+  const t = new Date(f).getTime();
+  if (!Number.isFinite(t)) return null;
+  return (ahora.getTime() - t) / 60_000 > MOVIMIENTO_VIGENTE_MIN ? f : null;
+}
+
 function mapBase(row: Record<string, unknown>): MonitoreoBase {
   return {
     idInstalacion: Number(row.idInstalacion),
@@ -228,7 +250,7 @@ function mapBase(row: Record<string, unknown>): MonitoreoBase {
     canal4Activo: num(row.canal4Activo),
     camara: num(row.camara),
     funciones: { ...funcionesEquipo(row), transmitir: protocoloUbicar({ idTipoDispositivo: row.idTipoDispositivo, marca: row.marcaDispositivo, modelo: row.modeloDispositivo }) != null },
-    sinReporteDesde: toIso(row.sinReporteDesde as string | Date | null | undefined),
+    sinReporteDesde: toIso(sinReporteEfectivo(row)),
   };
 }
 
