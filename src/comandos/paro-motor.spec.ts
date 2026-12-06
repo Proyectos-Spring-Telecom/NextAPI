@@ -5,10 +5,11 @@ import { comandoParo } from './comandos-suntech';
 import { ParoMotorService } from './paro-motor.service';
 import { nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
 
-function armar(opts: { marca?: string; tipo?: number; velocidad?: number; minutosUltima?: number; paroModelo?: number; paroInstalacion?: number } = {}) {
+function armar(opts: { marca?: string; tipo?: number; velocidad?: number; minutosUltima?: number; paroModelo?: number; paroInstalacion?: number; aceptado?: boolean } = {}) {
   const inserts: unknown[][] = [];
   const query = jest.fn(async (sql: string, params: unknown[] = []) => {
     if (sql.includes('FROM CatModelos')) return [{ nombre: opts.marca ?? 'Suntech' }];
+    if (sql.includes('FROM ParoMotorAceptaciones')) return opts.aceptado ? [{ ok: 1 }] : [];
     if (sql.includes('FROM Instalaciones i')) {
       return [{ modeloParoMotor: opts.paroModelo ?? 1, instParoMotor: opts.paroInstalacion ?? 1 }];
     }
@@ -70,7 +71,7 @@ describe('ParoMotorService.enviar', () => {
     );
     expect(t.inserts[0].slice(0, 7)).toEqual([55, 10, 1000425, 'activar', 'Robo reportado', 7, 0]);
     expect(t.comandos.publicar).toHaveBeenCalledWith([55]);
-    expect(r.data).toEqual({ comando: 55, venceEnMinutos: 10 });
+    expect(r.data).toEqual({ comando: 55, venceEnMinutos: 10, idIncidente: null });
   });
 
   it('quitar no revisa la velocidad', async () => {
@@ -106,6 +107,19 @@ describe('ParoMotorService.enviar', () => {
       });
       expect(comandos.encolar).not.toHaveBeenCalled();
     }
+  });
+
+  it('rol Cliente: sin aceptar el texto, 409 ACEPTACION_REQUERIDA; aceptado, encola', async () => {
+    const cliente = { userId: 9, idCliente: 3, rol: 6 } as never;
+    const sin = armar({ aceptado: false });
+    await expect(sin.service.enviar(cliente, 10, { accion: 'activar', motivo: 'Robo del vehículo' } as never)).rejects.toMatchObject({
+      response: { codigo: 'ACEPTACION_REQUERIDA' },
+    });
+    expect(sin.comandos.encolar).not.toHaveBeenCalled();
+    const con = armar({ aceptado: true });
+    const r = await con.service.enviar(cliente, 10, { accion: 'activar', motivo: 'Robo del vehículo' } as never);
+    expect(con.comandos.encolar).toHaveBeenCalled();
+    expect(r.data.idIncidente).toBeNull();
   });
 
   it('solo Suntech AVL; motivo obligatorio', async () => {

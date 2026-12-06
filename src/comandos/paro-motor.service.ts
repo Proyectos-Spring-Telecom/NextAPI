@@ -1,10 +1,13 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { ComandosDispositivo } from 'src/entities/ComandosDispositivo';
 import { Dispositivos } from 'src/entities/Dispositivos';
 import { Instalaciones } from 'src/entities/Instalaciones';
-import { EnumTipoDispositivo, EstatusEnum } from 'src/common/estatus.enum';
+import { EnumRoles, EnumTipoDispositivo, EstatusEnum, TipoOrigenIncidente } from 'src/common/estatus.enum';
+import { PARO_ACEPTACION_VERSION } from './paro-aceptacion';
+import { IncidentesService } from 'src/incidentes/incidentes.service';
 import { TenantFilterService, type UsuarioAlcance } from 'src/common/tenant-filter/tenant-filter.service';
 import { fechaPared, nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
 import { ComandosService } from './comandos.service';
@@ -33,12 +36,64 @@ const f = (d: unknown) => (d ? fechaPared(new Date(d as string)) : null);
  */
 @Injectable()
 export class ParoMotorService {
+  private readonly logger = new Logger(ParoMotorService.name);
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly config: ConfigService,
     private readonly tenantFilter: TenantFilterService,
     private readonly comandos: ComandosService,
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
+
+  /** Rol Cliente: aceptó el texto de responsabilidad vigente (una vez). */
+  private async exigirAceptacion(alcance: UsuarioAlcance): Promise<void> {
+    if (Number(alcance.rol) !== EnumRoles.CLIENTE) return;
+    const [fila] = (await this.dataSource.query(
+      'SELECT 1 AS ok FROM ParoMotorAceptaciones WHERE IdUsuario = ? AND Version = ?',
+      [alcance.userId, PARO_ACEPTACION_VERSION],
+    )) as Array<{ ok: number }>;
+    if (!fila) {
+      throw new ConflictException({
+        message: 'Antes del primer paro hay que aceptar el texto de responsabilidad.',
+        codigo: 'ACEPTACION_REQUERIDA',
+        version: PARO_ACEPTACION_VERSION,
+      });
+    }
+  }
+
+  /**
+   * Paro activado por el cliente: incidente abierto para que monitoreo lo vea al
+   * momento (avisarConsola). Si falla, el paro ya salió: solo se registra.
+   */
+  private async avisarMonitoreo(alcance: UsuarioAlcance, equipo: Equipo, motivo: string, enMovimiento: boolean): Promise<number | null> {
+    try {
+      const [pos] = (await this.dataSource.query(
+        'SELECT Id AS id FROM Posiciones WHERE Imei = ? ORDER BY FechaHora DESC LIMIT 1',
+        [equipo.imei],
+      )) as Array<{ id: number }>;
+      if (!pos) {
+        this.logger.warn(`Paro del cliente sin posición para el incidente (imei=${equipo.imei})`);
+        return null;
+      }
+      const incidentes = this.moduleRef?.get(IncidentesService, { strict: false });
+      if (!incidentes) return null;
+      const r = await incidentes.create(
+        {
+          tipoOrigen: TipoOrigenIncidente.POSICION,
+          idPosicion: Number(pos.id),
+          descripcion: `Paro de motor activado por el cliente desde NextApp${enMovimiento ? ' (en movimiento)' : ''}. Motivo: ${motivo}`,
+        } as never,
+        Number(alcance.idCliente),
+        Number(alcance.rol),
+        Number(alcance.userId),
+      );
+      return Number((r as { data?: { id?: number } })?.data?.id ?? null) || null;
+    } catch (e) {
+      this.logger.error(`No se pudo abrir el incidente del paro (imei=${equipo.imei}): ${(e as Error)?.message}`);
+      return null;
+    }
+  }
 
   private vigenciaMs(): number {
     const min = Number(this.config.get('PARO_MOTOR_VIGENCIA_MIN') ?? 10);
@@ -82,6 +137,7 @@ export class ParoMotorService {
     const motivo = String(dto.motivo ?? '').trim();
     if (motivo.length < 5) throw new BadRequestException('El motivo es obligatorio (mínimo 5 caracteres)');
     const equipo = await this.equipoSuntech(alcance, idInstalacion);
+    await this.exigirAceptacion(alcance);
     const fila = await filaFunciones(this.dataSource, idInstalacion);
     if (!fila || !funcionesEquipo(fila).paroMotor) {
       throw new ConflictException({
@@ -129,12 +185,14 @@ export class ParoMotorService {
       return creados;
     });
     await this.comandos.publicar(ids);
+    const idIncidente =
+      activar && Number(alcance.rol) === EnumRoles.CLIENTE ? await this.avisarMonitoreo(alcance, equipo, motivo, enMovimiento) : null;
     return {
       status: 'success',
       message: activar
         ? 'Paro enviado; el equipo lo aplica en cuanto lo recibe (si está desconectado, al reconectarse antes de que venza).'
         : 'Se mandó quitar el paro; el equipo lo aplica en cuanto lo recibe.',
-      data: { comando: ids[0], venceEnMinutos: this.vigenciaMs() / 60_000 },
+      data: { comando: ids[0], venceEnMinutos: this.vigenciaMs() / 60_000, idIncidente },
     };
   }
 
