@@ -8,6 +8,7 @@ import { Instalaciones } from 'src/entities/Instalaciones';
 import { EnumModulos, EnumRoles, EnumTipoDispositivo, EstatusEnum, TipoOrigenIncidente } from 'src/common/estatus.enum';
 import { PARO_ACEPTACION_VERSION } from './paro-aceptacion';
 import { IncidentesService } from 'src/incidentes/incidentes.service';
+import { emitirSupervision } from 'src/supervision/supervision.bus';
 import { BitacoraLoggerService } from 'src/bitacora/bitacora.service';
 import { EstatusEnumBitcora } from 'src/common/ApiResponse';
 import { TenantFilterService, type UsuarioAlcance } from 'src/common/tenant-filter/tenant-filter.service';
@@ -203,6 +204,16 @@ export class ParoMotorService {
     } catch (e) {
       this.logger.error(`No se pudo escribir el paro en la bitácora: ${(e as Error)?.message}`);
     }
+    emitirSupervision('paro', {
+      idComando: ids[0],
+      idInstalacion,
+      accion: dto.accion,
+      motivo,
+      enMovimiento,
+      idUsuario: alcance.userId != null ? Number(alcance.userId) : null,
+      rol: alcance.rol != null ? Number(alcance.rol) : null,
+      idIncidente,
+    });
     return {
       status: 'success',
       message: activar

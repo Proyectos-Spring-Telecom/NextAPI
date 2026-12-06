@@ -1,4 +1,5 @@
 import { esAvisoComando } from 'src/comandos/estados-comando';
+import { emitirSupervision } from 'src/supervision/supervision.bus';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConsumeMessage } from 'amqplib';
@@ -78,7 +79,10 @@ export class ComandosAcksConsumer {
         { detalle: body.detalle },
       );
       if (!r.affected) return 'ignorado';
-      if (comando.tipo === 'PARO') this.avisarParoSinLlegar(comando, String(body.detalle));
+      if (comando.tipo === 'PARO') {
+        this.avisarParoSinLlegar(comando, String(body.detalle));
+        emitirSupervision('paro-avance', { idComando, avance: String(body.detalle) });
+      }
       await this.notificar(idComando);
       return 'aplicado';
     }
@@ -104,6 +108,9 @@ export class ComandosAcksConsumer {
       },
     );
     if (!r.affected) return 'ignorado';
+    if (comando.tipo === 'PARO' && (estado === 'confirmado' || estado === 'vencido' || estado === 'fallido')) {
+      emitirSupervision('paro-avance', { idComando, avance: estado });
+    }
     // También en fallido: la cámara pudo aplicar una parte y trae lo que quedó.
     if ((estado === 'confirmado' || estado === 'fallido') && comando.protocolo === 'jt808' && resultado) {
       await this.guardarLectura(Number(comando.idDispositivo), resultado);

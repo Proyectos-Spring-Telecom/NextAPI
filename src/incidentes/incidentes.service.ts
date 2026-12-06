@@ -1,3 +1,4 @@
+import { emitirSupervision } from 'src/supervision/supervision.bus';
 import {
   BadRequestException,
   ForbiddenException,
@@ -24,6 +25,7 @@ import {
 } from 'src/common/ApiResponse';
 import {
   EnumModulos,
+  EnumRoles,
   EstatusEnum,
   EstatusIncidente,
   TipoOrigenIncidente,
@@ -742,6 +744,13 @@ export class IncidentesService {
 
       const saved = await this.repository.save(entity);
       this.avisarConsola(saved, 'nuevo');
+      if (Number(rol) === EnumRoles.CLIENTE) {
+        emitirSupervision('incidente-cliente', {
+          idIncidente: Number(saved.id),
+          idUsuario: Number.isFinite(idUser) && idUser > 0 ? idUser : null,
+          descripcion: saved.descripcion ?? null,
+        });
+      }
 
       await this.bitacoraLogger.logToBitacora(
         'Incidentes',

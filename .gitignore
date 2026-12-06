@@ -85,3 +85,6 @@ nextAPI.zip
 
 # Reportes de la batería de punta a punta (se generan en cada corrida)
 test/e2e-ordenes/reportes/
+
+# Estado local (supervisión de Telegram)
+/data
