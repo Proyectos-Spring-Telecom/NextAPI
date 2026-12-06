@@ -19,6 +19,9 @@ import { Soluciones } from 'src/entities/Soluciones';
 import { AsignacionSoluciones } from 'src/entities/AsignacionSoluciones';
 import { RefreshSessions } from 'src/entities/RefreshSessions';
 import { toJwtExpiresIn } from 'src/common/jwt-expires.util';
+import { UsuariosDosFactor } from 'src/entities/UsuariosDosFactor';
+import { DosFactorService } from './dos-factor/dos-factor.service';
+import { DosFactorController } from './dos-factor/dos-factor.controller';
 
 @Module({
   imports: [
@@ -42,9 +45,10 @@ import { toJwtExpiresIn } from 'src/common/jwt-expires.util';
       Soluciones,
       AsignacionSoluciones,
       RefreshSessions,
+      UsuariosDosFactor,
     ]),
   ],
-  controllers: [AuthController, AuthFaceController],
+  controllers: [AuthController, AuthFaceController, DosFactorController],
   providers: [
     AuthService,
     AuthRecuperarAccesoService,
@@ -52,6 +56,7 @@ import { toJwtExpiresIn } from 'src/common/jwt-expires.util';
     JwtStrategy,
     JwtPasswordChangeStrategy,
     BehaviorIqAuthService,
+    DosFactorService,
   ],
   exports: [JwtModule, AuthService, AuthTokensService],
 })

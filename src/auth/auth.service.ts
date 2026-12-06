@@ -37,6 +37,7 @@ import { RefreshSessions } from 'src/entities/RefreshSessions';
 import type { ClienteSesion } from './auth-tokens.service';
 import { refreshEnGracia } from './refresh-gracia.util';
 import { AuthTokensService, jwtExpiresInSeconds } from './auth-tokens.service';
+import { DESAFIO_EXPIRA_S, DosFactorService } from './dos-factor/dos-factor.service';
 
 const MSG_CREDENCIALES_INVALIDAS = 'Credenciales inválidas.';
 /** Solución fija para login facial (validateFace); misma lógica que query Nombres en login. */
@@ -84,6 +85,7 @@ export class AuthService {
     private readonly emailService: MailService,
     private readonly bitacoraLogger: BitacoraLoggerService,
     private readonly behaviorIqAuthService: BehaviorIqAuthService,
+    private readonly dosFactor: DosFactorService,
   ) {}
 
   /** Valor para JWT `face`: mismo sentido que `Usuarios.IdFaceAuth` (BehaviorIQ idRostro). */
@@ -216,6 +218,16 @@ export class AuthService {
         throw new UnauthorizedException(MSG_CREDENCIALES_INVALIDAS);
       }
 
+      // Doble factor opcional: con él activo no se abre sesión aquí; el front manda el código a /login/dos-factor/verificar.
+      if (await this.dosFactor.activo(Number(user.id))) {
+        this.logger.log(`Auth: contraseña correcta, falta el doble factor (userId=${user.id})`);
+        return {
+          dosFactor: true,
+          desafio: this.dosFactor.emitirDesafio(Number(user.id), loginAuthDto.cliente ?? null),
+          expiresIn: DESAFIO_EXPIRA_S,
+        };
+      }
+
       const session = await this.createSessionForUser(
         user,
         this.optionalFaceClaim(user),
@@ -247,6 +259,28 @@ export class AuthService {
         error: (error as Error)?.message,
       });
     }
+  }
+
+  /** Segundo paso del login con doble factor: valida el código y abre la sesión como `signIn`. */
+  async completarDosFactor(desafio: string, codigo: string) {
+    const r = await this.dosFactor.verificarDesafio(desafio, codigo);
+    const user = await this.usuariosRepository
+      .createQueryBuilder('u')
+      .leftJoinAndSelect('u.cliente2', 'cliente2')
+      .leftJoinAndSelect('u.idRol2', 'idRol2')
+      .where('u.id = :id', { id: r.idUsuario })
+      .andWhere('u.estatus = 1')
+      .andWhere('u.emailConfirmado = 1')
+      .getOne();
+    if (!user || user.cliente2?.estatus !== 1) throw new UnauthorizedException(MSG_CREDENCIALES_INVALIDAS);
+    const session = await this.createSessionForUser(user, this.optionalFaceClaim(user), r.cliente);
+    this.logger.log(`Auth: login correcto con doble factor (userId=${user.id}${r.respaldoUsado ? ', código de respaldo' : ''})`);
+    return {
+      token: session.token,
+      refreshToken: session.refreshToken,
+      expiresIn: session.expiresIn,
+      ...(r.respaldoUsado ? { respaldoRestantes: r.respaldoRestantes } : {}),
+    };
   }
 
   async signInPin(loginAuthPin: LoginAuthPinDto, nombres?: string) {
