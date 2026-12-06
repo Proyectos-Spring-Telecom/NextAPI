@@ -26,11 +26,11 @@ const FECHA_POR_ESTADO: Partial<Record<EstadoAck, keyof ComandosDispositivo>> = 
  */
 /**
  * Quién recibe `comando:actualizacion`, igual que su GET: reloj (`…/reloj/comandos`)
- * y paro de motor (`…/paro`, el cliente también lo manda desde NextApp) llegan
+ * paro de motor y transmisión forzada (el cliente también los manda desde NextApp) llegan
  * también al rol 6; lo demás (TrackCam, parámetros) solo a operación.
  */
 export function audienciaComando(c: { protocolo?: string | null; tipo?: string | null }): 'operacion' | 'operacion_y_cliente' {
-  return c.protocolo === 'fa100s' || c.tipo === 'PARO' ? 'operacion_y_cliente' : 'operacion';
+  return c.protocolo === 'fa100s' || c.tipo === 'PARO' || c.tipo === 'UBICAR' ? 'operacion_y_cliente' : 'operacion';
 }
 
 @Injectable()

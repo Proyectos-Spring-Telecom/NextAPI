@@ -1,3 +1,4 @@
+import { protocoloUbicar } from 'src/comandos/ubicar';
 import { funcionesEquipo, type FuncionesEquipo } from 'src/instalaciones/funciones/funciones-instalacion.util';
 import { EnumTipoProducto } from 'src/common/estatus.enum';
 import { imeiToString } from 'src/common/imei.util';
@@ -136,7 +137,7 @@ type MonitoreoBase = {
   /** Dispositivos.Camara (0/1; null si no hay dispositivo). */
   camara: number | null;
   /** Lo que el equipo puede hacer: soportado por el modelo Y encendido en la instalación. */
-  funciones: FuncionesEquipo;
+  funciones: FuncionesEquipo & { transmitir: boolean };
   /**
    * `fechaHora` de la última posición si la unidad está en falta de reporte
    * (episodio abierto de `monitoreo:sin-reporte`); null si está al corriente o no aplica.
@@ -226,7 +227,7 @@ function mapBase(row: Record<string, unknown>): MonitoreoBase {
     canal3Activo: num(row.canal3Activo),
     canal4Activo: num(row.canal4Activo),
     camara: num(row.camara),
-    funciones: funcionesEquipo(row),
+    funciones: { ...funcionesEquipo(row), transmitir: protocoloUbicar({ idTipoDispositivo: row.idTipoDispositivo, marca: row.marcaDispositivo, modelo: row.modeloDispositivo }) != null },
     sinReporteDesde: toIso(row.sinReporteDesde as string | Date | null | undefined),
   };
 }
