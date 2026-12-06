@@ -92,16 +92,14 @@ export class DosFactorService {
     const usuario = await this.usuarios.findOne({ where: { id: idUsuario }, select: { id: true, userName: true } });
     if (!usuario) throw new NotFoundException('Usuario no encontrado');
     const secreto = nuevoSecreto();
-    await this.repo.save({
-      idUsuario,
-      secretoCifrado: cifrar(secreto),
-      activo: 0,
-      codigosRespaldo: null,
-      ultimoPaso: null,
-      fallos: 0,
-      bloqueadoHasta: null,
-      fechaActivacion: null,
-    });
+    // Reemplaza un pendiente anterior (tocar «Activar» dos veces no debe chocar con la llave).
+    await this.repo.query(
+      `INSERT INTO UsuariosDosFactor (IdUsuario, SecretoCifrado, Activo, CodigosRespaldo, UltimoPaso, Fallos, BloqueadoHasta, FechaActivacion)
+       VALUES (?, ?, 0, NULL, NULL, 0, NULL, NULL)
+       ON DUPLICATE KEY UPDATE SecretoCifrado = VALUES(SecretoCifrado), Activo = 0, CodigosRespaldo = NULL,
+         UltimoPaso = NULL, Fallos = 0, BloqueadoHasta = NULL, FechaActivacion = NULL`,
+      [idUsuario, cifrar(secreto)],
+    );
     this.logger.log(`2FA: activación iniciada (userId=${idUsuario})`);
     return { data: { secreto, otpauthUrl: otpauthUrl(secreto, usuario.userName) } };
   }
