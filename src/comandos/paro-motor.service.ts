@@ -5,9 +5,11 @@ import { DataSource } from 'typeorm';
 import { ComandosDispositivo } from 'src/entities/ComandosDispositivo';
 import { Dispositivos } from 'src/entities/Dispositivos';
 import { Instalaciones } from 'src/entities/Instalaciones';
-import { EnumRoles, EnumTipoDispositivo, EstatusEnum, TipoOrigenIncidente } from 'src/common/estatus.enum';
+import { EnumModulos, EnumRoles, EnumTipoDispositivo, EstatusEnum, TipoOrigenIncidente } from 'src/common/estatus.enum';
 import { PARO_ACEPTACION_VERSION } from './paro-aceptacion';
 import { IncidentesService } from 'src/incidentes/incidentes.service';
+import { BitacoraLoggerService } from 'src/bitacora/bitacora.service';
+import { EstatusEnumBitcora } from 'src/common/ApiResponse';
 import { TenantFilterService, type UsuarioAlcance } from 'src/common/tenant-filter/tenant-filter.service';
 import { fechaPared, nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
 import { ComandosService } from './comandos.service';
@@ -44,6 +46,7 @@ export class ParoMotorService {
     private readonly tenantFilter: TenantFilterService,
     private readonly comandos: ComandosService,
     @Optional() private readonly moduleRef?: ModuleRef,
+    @Optional() private readonly bitacora?: BitacoraLoggerService,
   ) {}
 
   /** Rol Cliente: aceptó el texto de responsabilidad vigente (una vez). */
@@ -187,6 +190,19 @@ export class ParoMotorService {
     await this.comandos.publicar(ids);
     const idIncidente =
       activar && Number(alcance.rol) === EnumRoles.CLIENTE ? await this.avisarMonitoreo(alcance, equipo, motivo, enMovimiento) : null;
+    try {
+      await this.bitacora?.logToBitacora(
+        'Paro de motor',
+        `${activar ? 'Paro de motor activado' : 'Paro de motor quitado'} en la instalación ID: ${idInstalacion} (comando ${ids[0]}). Motivo: ${motivo}`,
+        activar ? 'PARO_ACTIVAR' : 'PARO_QUITAR',
+        { idInstalacion, idDispositivo: equipo.idDispositivo, imei: equipo.imei, accion: dto.accion, motivo, enMovimiento, idComando: ids[0], idIncidente, rol: alcance.rol },
+        Number(alcance.userId),
+        EnumModulos.INSTALACIONES,
+        EstatusEnumBitcora.SUCCESS,
+      );
+    } catch (e) {
+      this.logger.error(`No se pudo escribir el paro en la bitácora: ${(e as Error)?.message}`);
+    }
     return {
       status: 'success',
       message: activar

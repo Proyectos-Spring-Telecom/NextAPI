@@ -8,6 +8,9 @@ import { EnumRoles } from 'src/common/estatus.enum';
 import { TenantFilterService, type UsuarioAlcance } from 'src/common/tenant-filter/tenant-filter.service';
 import { nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
 import { FuncionesInstalacionDto } from './funciones-instalacion.dto';
+import { BitacoraLoggerService } from 'src/bitacora/bitacora.service';
+import { EstatusEnumBitcora } from 'src/common/ApiResponse';
+import { EnumModulos } from 'src/common/estatus.enum';
 import { filaFunciones, funcionesEquipo, habilitadoInstalacion, soporteEquipo } from './funciones-instalacion.util';
 
 const OPERACION = [EnumRoles.SA, EnumRoles.DEV, EnumRoles.ADMIN, EnumRoles.JEFE_MONITOREO, EnumRoles.MONITOREO];
@@ -23,6 +26,7 @@ export class FuncionesInstalacionController {
   constructor(
     private readonly dataSource: DataSource,
     private readonly tenantFilter: TenantFilterService,
+    private readonly bitacora: BitacoraLoggerService,
   ) {}
 
   private async fila(alcance: UsuarioAlcance, id: number) {
@@ -72,6 +76,17 @@ export class FuncionesInstalacionController {
       id,
     ]);
     this.logger.log(`Funciones de la instalación ${id} → ${JSON.stringify(cambios)} (userId=${req.user?.userId})`);
+    await this.bitacora
+      .logToBitacora(
+        'Instalaciones',
+        `Funciones de la instalación ID: ${id}: ${Object.entries(cambios).map(([k, v]) => `${NOMBRE[k]} ${v ? 'encendido' : 'apagado'}`).join(', ')}`,
+        'UPDATE',
+        { idInstalacion: id, cambios },
+        Number(req.user?.userId),
+        EnumModulos.INSTALACIONES,
+        EstatusEnumBitcora.SUCCESS,
+      )
+      .catch((e: Error) => this.logger.error(`Bitácora de funciones: ${e?.message}`));
     const nueva = await filaFunciones(this.dataSource, id);
     return {
       status: 'success',

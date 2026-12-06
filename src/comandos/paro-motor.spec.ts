@@ -36,13 +36,16 @@ function armar(opts: { marca?: string; tipo?: number; velocidad?: number; minuto
   };
   const comandos = { encolar: jest.fn().mockResolvedValue([55]), publicar: jest.fn().mockResolvedValue(undefined) };
   const tenant = { assertInstalacionVisible: jest.fn().mockResolvedValue({}) };
+  const bitacora = { logToBitacora: jest.fn().mockResolvedValue(undefined) };
   const service = new ParoMotorService(
     dataSource as unknown as DataSource,
     { get: () => undefined } as unknown as ConfigService,
     tenant as never,
     comandos as never,
+    undefined,
+    bitacora as never,
   );
-  return { service, comandos, inserts, tenant };
+  return { service, comandos, inserts, tenant, bitacora };
 }
 
 const alcance = { userId: 7 } as never;
@@ -120,6 +123,20 @@ describe('ParoMotorService.enviar', () => {
     const r = await con.service.enviar(cliente, 10, { accion: 'activar', motivo: 'Robo del vehículo' } as never);
     expect(con.comandos.encolar).toHaveBeenCalled();
     expect(r.data.idIncidente).toBeNull();
+  });
+
+  it('cada paro queda en la bitácora con el usuario, la acción y el motivo', async () => {
+    const t = armar();
+    await t.service.enviar({ userId: 7, rol: 5 } as never, 10, { accion: 'quitar', motivo: 'Unidad recuperada' } as never);
+    expect(t.bitacora.logToBitacora).toHaveBeenCalledWith(
+      'Paro de motor',
+      expect.stringContaining('Motivo: Unidad recuperada'),
+      'PARO_QUITAR',
+      expect.objectContaining({ idInstalacion: 10, accion: 'quitar', idComando: 55 }),
+      7,
+      17,
+      'success',
+    );
   });
 
   it('solo Suntech AVL; motivo obligatorio', async () => {

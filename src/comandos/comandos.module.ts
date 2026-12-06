@@ -1,3 +1,4 @@
+import { BitacoraModule } from 'src/bitacora/bitacora.module';
 import { ParoAceptacionController } from './paro-aceptacion.controller';
 import { Module } from '@nestjs/common';
 import { RabbitMqModule } from 'src/messaging/core/rabbitmq.module';
@@ -14,7 +15,7 @@ import { ParoMotorController } from './paro-motor.controller';
 
 /** Comandos de Next a los equipos (docs/motor-activos.md §8). */
 @Module({
-  imports: [RabbitMqModule, TenantFilterModule],
+  imports: [RabbitMqModule, TenantFilterModule, BitacoraModule],
   controllers: [RelojComandosController, TrackCamComandosController, TelefonoComandosController, ParoMotorController, ParoAceptacionController],
   providers: [ComandosService, RelojComandosService, TrackCamComandosService, TelefonoComandosService, ParoMotorService],
   exports: [ComandosService, RelojComandosService],
