@@ -1,17 +1,39 @@
+import { nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
 import { etiquetaTipoEvento } from './sia/sia-codes.map';
 
+/**
+ * `UltimoHeartbeat` se guarda en hora de pared de México y se lee con
+ * DB_TZ=-00:00, así que el Date (o su ISO con `Z`) es la hora de pared
+ * disfrazada de UTC. Se compara contra la hora de pared actual, no contra
+ * Date.now() (eso daba 6 h de atraso: todo panel salía «sin comunicación»).
+ * Un texto con desfase explícito distinto de Z (p. ej. `-06:00`) sí es un
+ * instante real y se compara con Date.now().
+ */
 export function calcularOnline(
   ultimoHeartbeat: Date | string | null | undefined,
   thresholdMs: number,
+  ahoraPared: number = nowMexicoCityAsUtcDate().getTime(),
 ): boolean {
   if (!ultimoHeartbeat) {
     return false;
   }
-  const t = new Date(ultimoHeartbeat).getTime();
+  let t: number;
+  let ahora = ahoraPared;
+  if (ultimoHeartbeat instanceof Date) {
+    t = ultimoHeartbeat.getTime();
+  } else {
+    const texto = String(ultimoHeartbeat).trim();
+    if (/[+-]\d{2}:?\d{2}$/.test(texto)) {
+      t = Date.parse(texto);
+      ahora = Date.now();
+    } else {
+      t = Date.parse(/Z$/i.test(texto) ? texto : `${texto.replace(' ', 'T')}Z`);
+    }
+  }
   if (!Number.isFinite(t)) {
     return false;
   }
-  return Date.now() - t < thresholdMs;
+  return ahora - t < thresholdMs;
 }
 
 export function toIso(value: Date | string | null | undefined): string | null {
@@ -146,6 +168,7 @@ export function mapUltimoEvento(row: {
     id: num(row.IdEventoAlarma) ?? Number(row.Id),
     codigoSia: row.CodigoSia,
     tipoEvento: row.TipoEvento,
+    tipoEventoEtiqueta: etiquetaTipoEvento(row.TipoEvento),
     zona: row.Zona ?? null,
     codigoUsuario: row.CodigoUsuario ?? null,
     nombreDispositivo: row.NombreDispositivo ?? null,
