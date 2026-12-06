@@ -1,5 +1,6 @@
 jest.mock('src/messaging/core/rabbitmq.connection.service', () => ({ RabbitMqConnectionService: class {} }));
 jest.mock('src/monitoreo/monitoreo.gateway', () => ({ MonitoreoGateway: class {} }));
+import { avisaAMonitoreo } from './notificaciones-app.util';
 import { NotificacionesAppService } from './notificaciones-app.service';
 import { alertaIaNotificable, kindDeProducto, transicionesNotificables } from './notificaciones-app.util';
 import { clasificarEventoIa } from '../monitoreo/eventos-ia.util';
@@ -118,5 +119,16 @@ describe('NotificacionesAppService.publicar', () => {
     const t = armar({ ctx, usuarios: [1] });
     t.query.mockRejectedValueOnce(new Error('MySQL caído'));
     await expect(t.svc.publicar({ type: 'ignicion.on', imei: '1' })).resolves.toBe(false);
+  });
+});
+
+describe('avisaAMonitoreo', () => {
+  it('solo pánico y alertas de IA urgentes', () => {
+    expect(avisaAMonitoreo({ type: 'alerta.primaria' })).toBe(true);
+    expect(avisaAMonitoreo({ type: 'alerta.ia', data: { nivel: 'urgente' } })).toBe(true);
+    expect(avisaAMonitoreo({ type: 'alerta.ia', data: { nivel: 'aviso' } })).toBe(false);
+    for (const type of ['ignicion.on', 'ignicion.off', 'detenido.30', 'exceso.velocidad', 'geocerca.salida']) {
+      expect(avisaAMonitoreo({ type })).toBe(false);
+    }
   });
 });

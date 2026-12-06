@@ -1,3 +1,4 @@
+import { avisaAMonitoreo } from './notificaciones-app.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
@@ -56,7 +57,7 @@ export class NotificacionesAppService {
       if (!ctx) return false;
       const kind = kindDeProducto(ctx.idTipoProducto);
       if (!kind) return false;
-      const recipients = await this.destinatarios(ctx);
+      const recipients = await this.destinatarios(ctx, avisaAMonitoreo(aviso));
       if (!recipients.length) return false;
       const evento = {
         eventId: randomUUID(),
@@ -146,8 +147,8 @@ export class NotificacionesAppService {
     };
   }
 
-  /** Usuarios 6 (cliente de la instalación o sus padres) y 9 (asignados), activos. */
-  private async destinatarios(ctx: Contexto): Promise<number[]> {
+  /** Usuarios 6 (cliente de la instalación o sus padres) y 9 (asignados), activos; y monitoreo (4, 5) en los críticos. */
+  private async destinatarios(ctx: Contexto, conMonitoreo = false): Promise<number[]> {
     const ancestros: number[] = [];
     let actual: number | null = ctx.idCliente;
     while (actual != null && actual > 0 && !ancestros.includes(actual) && ancestros.length < 50) {
@@ -163,7 +164,8 @@ export class NotificacionesAppService {
         WHERE u.Estatus = 1
           AND ((u.IdRol = 6 AND u.IdCliente IN (${ancestros.map(() => '?').join(',')}))
             OR (u.IdRol = 9 AND EXISTS (SELECT 1 FROM UsuariosInstalaciones ui
-                                         WHERE ui.IdUsuario = u.Id AND ui.IdInstalacion = ? AND ui.Estatus = 1)))`,
+                                         WHERE ui.IdUsuario = u.Id AND ui.IdInstalacion = ? AND ui.Estatus = 1))
+            ${conMonitoreo ? 'OR u.IdRol IN (4, 5)' : ''})`,
       [...ancestros, ctx.idInstalacion],
     );
     return [...new Set(filas.map((f) => Number(f.id)))];

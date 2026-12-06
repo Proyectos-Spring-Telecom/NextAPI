@@ -76,3 +76,13 @@ export function kindDeProducto(idTipoProducto: unknown): KindDispositivo | null 
 
 export const EXCHANGE_NOTIFICACIONES = 'telemetry.notificaciones';
 export const COLA_PUSH = 'telemetry.notificaciones.push';
+
+/**
+ * Monitoreo (roles 4 y 5) ve toda la flota: solo recibe lo que exige actuar ya
+ * (pánico y alertas de IA urgentes), no encendidos, detenidos ni velocidad, que
+ * serían cientos al día (Israel, 6/12/2026).
+ */
+export function avisaAMonitoreo(aviso: { type: string; data?: Record<string, unknown> | null }): boolean {
+  if (aviso.type === 'alerta.primaria') return true;
+  return aviso.type === 'alerta.ia' && aviso.data?.nivel === 'urgente';
+}
