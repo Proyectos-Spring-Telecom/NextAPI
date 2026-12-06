@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError, Repository } from 'typeorm';
@@ -13,6 +14,9 @@ import { IngestEventoDto } from './dto/ingest-evento.dto';
 import { IngestHeartbeatDto } from './dto/ingest-heartbeat.dto';
 import { AlarmasGateway } from './alarmas.gateway';
 import { mapEventoItem } from './alarmas-mapper';
+import { avisaPushPanel, nombreZona } from './panel-estado.util';
+import { etiquetaTipoEvento } from './sia/sia-codes.map';
+import { NotificacionesAppService } from 'src/notificaciones-app/notificaciones-app.service';
 import { MonitoreoGateway } from 'src/monitoreo/monitoreo.gateway';
 import { TelemetriaHuerfanosService } from 'src/telemetria-huerfanos/telemetria-huerfanos.service';
 import { IncidentesAutoService } from 'src/incidentes/auto/incidentes-auto.service';
@@ -53,6 +57,7 @@ export class AlarmasIngestService {
     private readonly monitoreoGateway: MonitoreoGateway,
     private readonly huerfanos: TelemetriaHuerfanosService,
     private readonly incidentesAuto: IncidentesAutoService,
+    @Optional() private readonly notificaciones?: NotificacionesAppService,
   ) {}
 
   async ingestEvento(
@@ -184,6 +189,24 @@ export class AlarmasIngestService {
       void this.monitoreoGateway.notificarDispositivo(idPanel);
       // Pánico (PA/PH): abre incidente en Consola o le agrega seguimiento.
       void this.incidentesAuto.registrarDesdeEventoAlarma(Number(saved.id));
+      // NextApp: intrusión, pánico, corte de energía y sabotaje → push al cliente (y pánico a monitoreo).
+      if (inmueble?.IdInstalacion != null && avisaPushPanel(saved.codigoSia, saved.esRestauracion)) {
+        void this.notificaciones?.publicar({
+          type: 'alarma.panel',
+          idInstalacion: Number(inmueble.IdInstalacion),
+          position: inmueble.Lat != null && inmueble.Lng != null ? { lat: Number(inmueble.Lat), lng: Number(inmueble.Lng) } : null,
+          data: {
+            idEventoAlarma: Number(saved.id),
+            codigoSia: saved.codigoSia,
+            tipoEvento: saved.tipoEvento,
+            etiqueta: etiquetaTipoEvento(saved.tipoEvento),
+            zona: saved.zona ?? null,
+            nombreZona: nombreZona(saved.zona, saved.nombreDispositivo),
+            severidad: Number(saved.severidad),
+            inmueble: inmueble.Inmueble ?? null,
+          },
+        });
+      }
 
       return { accepted: true };
     } catch (error) {
@@ -366,6 +389,7 @@ export class AlarmasIngestService {
     idPanel: number,
     idCliente: number | null,
   ): Promise<{
+    IdInstalacion: number;
     IdProducto: number;
     Inmueble: string | null;
     Lat: number | null;
@@ -375,7 +399,7 @@ export class AlarmasIngestService {
       return null;
     }
     const rows = await this.dataSource.query(
-      `SELECT i.IdProducto, i.Inmueble, i.Lat, i.Lng
+      `SELECT inst.Id AS IdInstalacion, i.IdProducto, i.Inmueble, i.Lat, i.Lng
          FROM Instalaciones inst
          JOIN Inmuebles i
            ON i.IdProducto = inst.IdProducto AND i.IdCliente = inst.IdCliente

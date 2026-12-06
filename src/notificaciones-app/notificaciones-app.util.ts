@@ -14,7 +14,8 @@ export type TipoNotificacion =
   | 'detenido.90'
   | 'exceso.velocidad'
   | 'ignicion.on'
-  | 'ignicion.off';
+  | 'ignicion.off'
+  | 'alarma.panel';
 
 export type EstadoIgnicion = { estado: number | null; ignicion: number | null };
 
@@ -63,13 +64,14 @@ export function transicionesNotificables(
   return tipos;
 }
 
-export type KindDispositivo = 'vehiculo' | 'activo' | 'persona';
+export type KindDispositivo = 'vehiculo' | 'activo' | 'persona' | 'inmueble';
 
 /** Tipo de producto de Next → `device.kind`. Inmueble/panel (3) queda fuera de (a). */
 export function kindDeProducto(idTipoProducto: unknown): KindDispositivo | null {
   const t = n(idTipoProducto);
   if (t === 1) return 'vehiculo';
   if (t === 2) return 'activo';
+  if (t === 3) return 'inmueble';
   if (t === 4) return 'persona';
   return null;
 }
@@ -84,5 +86,7 @@ export const COLA_PUSH = 'telemetry.notificaciones.push';
  */
 export function avisaAMonitoreo(aviso: { type: string; data?: Record<string, unknown> | null }): boolean {
   if (aviso.type === 'alerta.primaria') return true;
+  // Paneles: a monitoreo solo el pánico (las intrusiones las trabaja en la consola).
+  if (aviso.type === 'alarma.panel') return aviso.data?.tipoEvento === 'panico' || aviso.data?.tipoEvento === 'panico_asalto';
   return aviso.type === 'alerta.ia' && aviso.data?.nivel === 'urgente';
 }

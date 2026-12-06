@@ -72,7 +72,12 @@ export class NotificacionesAppService {
           label: ctx.label,
         },
         // Alerta de IA: directo a la pestaña «Alertas IA» de la cámara; el resto, al detalle de la unidad.
-        deepLink: aviso.type === 'alerta.ia' ? `/camara/${ctx.idInstalacion}?tab=alertas` : `/vehicle/${ctx.idInstalacion}`,
+        deepLink:
+          aviso.type === 'alerta.ia'
+            ? `/camara/${ctx.idInstalacion}?tab=alertas`
+            : aviso.type === 'alarma.panel'
+              ? `/panel/${ctx.idInstalacion}`
+              : `/vehicle/${ctx.idInstalacion}`,
         position: aviso.position ?? null,
         data: aviso.data ?? {},
       };
@@ -123,7 +128,7 @@ export class NotificacionesAppService {
               -- Mismo nombre que muestra la app: vehículo = económico (o placa),
               -- persona = su nombre, activo = económico del equipo.
               COALESCE(NULLIF(v.NumeroEconomico, ''), NULLIF(v.Placa, ''), NULLIF(per.Nombre, ''),
-                       NULLIF(d.Eco, ''), NULLIF(a.Nombre, ''), p.Nombre) AS label
+                       NULLIF(inm.Inmueble, ''), NULLIF(d.Eco, ''), NULLIF(a.Nombre, ''), p.Nombre) AS label
          FROM Instalaciones i
          JOIN Productos p ON p.Id = i.IdProducto
          JOIN Dispositivos d ON d.Id = i.IdDispositivo
@@ -131,6 +136,7 @@ export class NotificacionesAppService {
          LEFT JOIN Vehiculos v ON v.IdProducto = i.IdProducto AND v.IdCliente = i.IdCliente
          LEFT JOIN Personas per ON per.IdProducto = i.IdProducto AND per.IdCliente = i.IdCliente
          LEFT JOIN Activos a ON a.IdProducto = i.IdProducto AND a.IdCliente = i.IdCliente
+         LEFT JOIN Inmuebles inm ON inm.IdProducto = i.IdProducto AND inm.IdCliente = i.IdCliente
         WHERE i.Estatus = 1 AND ${porInstalacion ? 'i.Id = ?' : 'd.Imei = ?'}
         ORDER BY i.Id DESC
         LIMIT 1`,

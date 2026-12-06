@@ -26,6 +26,8 @@ import {
   num,
   toIso,
 } from './alarmas-mapper';
+import { CODIGOS_OCULTOS_CLIENTE, estadoPanel, sqlAlarmaPanel, sqlArmadoPanel } from './panel-estado.util';
+import { nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
 
 const SQL_PANELES_BASE = `
 SELECT p.IdDispositivo, p.CuentaSia, p.Nombre, d.IdCliente, p.UltimoHeartbeat, p.Estatus,
@@ -34,7 +36,9 @@ SELECT p.IdDispositivo, p.CuentaSia, p.Nombre, d.IdCliente, p.UltimoHeartbeat, p
        c.ApellidoMaterno AS ClienteApellidoMaterno,
        i.IdProducto, i.Inmueble, i.DireccionFiscal,
        i.NombreRepresentante, i.TelefonoRepresentante, i.CorreoRepresentante,
-       i.Lat, i.Lng
+       i.Lat, i.Lng,
+       ${sqlArmadoPanel('p.IdDispositivo')} AS EstadoArmado,
+       ${sqlAlarmaPanel('p.IdDispositivo')} AS EstadoAlarma
   FROM PanelAlarma p
   -- El cliente es el del equipo (la configuración no tiene cliente; NULL = almacén).
   JOIN Dispositivos d ON d.Id = p.IdDispositivo
@@ -213,6 +217,11 @@ export class AlarmasService {
       extra.push(' AND e.IdPanel = ? ');
       extraParams.push(query.idPanel);
     }
+    // El cliente (roles 6, 7, 9) no ve pruebas ni modo instalador; operación (1–5) ve todo.
+    if (!(Number(rol) >= 1 && Number(rol) <= 5)) {
+      extra.push(` AND e.CodigoSia NOT IN (${CODIGOS_OCULTOS_CLIENTE.map(() => '?').join(',')}) `);
+      extraParams.push(...CODIGOS_OCULTOS_CLIENTE);
+    }
     if (query.codigoSia) {
       extra.push(' AND e.CodigoSia = ? ');
       extraParams.push(query.codigoSia.toUpperCase());
@@ -341,6 +350,7 @@ export class AlarmasService {
       idInmueble: num(row.IdProducto),
       ultimoHeartbeat: toIso(row.UltimoHeartbeat),
       online: calcularOnline(row.UltimoHeartbeat, threshold),
+      ...estadoPanel(row.EstadoArmado, row.EstadoAlarma, nowMexicoCityAsUtcDate()),
       estatus: Number(row.Estatus),
       cliente: {
         id: num(row.ClienteId),

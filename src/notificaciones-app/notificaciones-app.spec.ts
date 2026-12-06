@@ -38,8 +38,8 @@ describe('transicionesNotificables', () => {
     expect(transicionesNotificables(null, { estado: 4, ignicion: 1 })).toEqual([]);
   });
 
-  it('kind por tipo de producto; panel fuera de (a)', () => {
-    expect([1, 2, 4, 3].map(kindDeProducto)).toEqual(['vehiculo', 'activo', 'persona', null]);
+  it('kind por tipo de producto (el inmueble entra por alarma.panel)', () => {
+    expect([1, 2, 4, 3, 9].map(kindDeProducto)).toEqual(['vehiculo', 'activo', 'persona', 'inmueble', null]);
   });
 });
 

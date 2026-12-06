@@ -1,0 +1,108 @@
+import { fechaParedComoDate } from 'src/utils/datetime-mexico.util';
+import { etiquetaTipoEvento } from './sia/sia-codes.map';
+
+/**
+ * Estado del panel derivado de sus eventos (sin columnas nuevas): armado,
+ * en alarma y nombre de zona. Lo usan `/alarmas/paneles*` y el ítem de
+ * inmueble de `/monitoreo/list` (NextApp, 6/12/2026).
+ */
+
+/** Separador de los campos que arma la subconsulta (no aparece en nombres de detector). */
+const SEP = '\x1f';
+
+/** Códigos que cambian el armado. */
+export const CODIGOS_ARMADO = ['OP', 'CL', 'NL'] as const;
+/** Alarmas (severidad 3) y lo que las termina: desarmado, restauración de pánico, alarma silenciada. */
+export const CODIGOS_ALARMA = ['BA', 'PA', 'PH'] as const;
+const CODIGOS_FIN_ALARMA = ['OP', 'PR', 'BC'] as const;
+/** Una alarma que nadie desarmó deja de contar como «en alarma» después de esto. */
+export const ALARMA_VIGENTE_H = 24;
+
+/** Pruebas y modo instalador: el cliente (roles 6, 7 y 9) no los ve en su historial. */
+export const CODIGOS_OCULTOS_CLIENTE = ['RP', 'RR', 'TX', 'RX', 'LB'] as const;
+
+const lista = (c: readonly string[]) => c.map((x) => `'${x}'`).join(',');
+
+/** Subconsulta: último evento de armado (código, hora de pared, código de usuario). */
+export function sqlArmadoPanel(colIdPanel: string): string {
+  return `(SELECT CONCAT_WS(CHAR(31), ea.CodigoSia, DATE_FORMAT(ea.RecibidoEn, '%Y-%m-%d %H:%i:%s'), IFNULL(ea.CodigoUsuario, ''))
+             FROM EventoAlarma ea
+            WHERE ea.IdPanel = ${colIdPanel} AND ea.Estatus = 1 AND ea.CodigoSia IN (${lista(CODIGOS_ARMADO)})
+            ORDER BY ea.RecibidoEn DESC LIMIT 1)`;
+}
+
+/** Subconsulta: último evento de alarma o de fin de alarma (código, hora, zona, detector). */
+export function sqlAlarmaPanel(colIdPanel: string): string {
+  return `(SELECT CONCAT_WS(CHAR(31), ea.CodigoSia, DATE_FORMAT(ea.RecibidoEn, '%Y-%m-%d %H:%i:%s'), IFNULL(ea.Zona, ''), IFNULL(ea.NombreDispositivo, ''), ea.TipoEvento)
+             FROM EventoAlarma ea
+            WHERE ea.IdPanel = ${colIdPanel} AND ea.Estatus = 1
+              AND ea.CodigoSia IN (${lista([...CODIGOS_ALARMA, ...CODIGOS_FIN_ALARMA])})
+            ORDER BY ea.RecibidoEn DESC LIMIT 1)`;
+}
+
+/** Nombre de la zona: el que manda el panel (nombre del detector) o «Zona N». */
+export function nombreZona(zona: unknown, nombreDispositivo: unknown): string | null {
+  const nombre = typeof nombreDispositivo === 'string' ? nombreDispositivo.trim() : '';
+  if (nombre) return nombre;
+  const z = zona == null || zona === '' ? NaN : Number(zona);
+  return Number.isFinite(z) ? `Zona ${z}` : null;
+}
+
+function fecha(texto: string | undefined): Date | null {
+  if (!texto) return null;
+  const d = fechaParedComoDate(texto);
+  return Number.isFinite(d.getTime()) ? d : null;
+}
+
+export type EstadoArmado = 'total' | 'casa' | 'desarmado';
+
+export interface EstadoPanel {
+  armado: EstadoArmado | null;
+  armadoDesde: string | null;
+  /** Código de usuario del teclado o la app del panel que armó o desarmó. */
+  armadoPor: number | null;
+  enAlarma: boolean;
+  alarmaDesde: string | null;
+  alarmaTipo: string | null;
+  alarmaTipoEtiqueta: string | null;
+  alarmaZona: number | null;
+  alarmaNombreZona: string | null;
+}
+
+const ARMADO_POR_CODIGO: Record<string, EstadoArmado> = { CL: 'total', NL: 'casa', OP: 'desarmado' };
+
+/** Arma el estado a partir de las dos subconsultas (texto separado por CHAR(31)). */
+export function estadoPanel(armadoTxt: unknown, alarmaTxt: unknown, ahora: Date): EstadoPanel {
+  const [codArm, fechaArm, usuarioArm] = typeof armadoTxt === 'string' ? armadoTxt.split(SEP) : [];
+  const dArm = fecha(fechaArm);
+  const armado = codArm ? (ARMADO_POR_CODIGO[codArm] ?? null) : null;
+
+  const [codAl, fechaAl, zonaAl, nombreAl, tipoAl] = typeof alarmaTxt === 'string' ? alarmaTxt.split(SEP) : [];
+  const dAl = fecha(fechaAl);
+  const vigente = dAl != null && ahora.getTime() - dAl.getTime() <= ALARMA_VIGENTE_H * 3_600_000;
+  const enAlarma = !!codAl && (CODIGOS_ALARMA as readonly string[]).includes(codAl) && vigente;
+  const zona = zonaAl != null && zonaAl !== '' && Number.isFinite(Number(zonaAl)) ? Number(zonaAl) : null;
+
+  return {
+    armado,
+    armadoDesde: armado && dArm ? dArm.toISOString() : null,
+    armadoPor: armado && usuarioArm != null && usuarioArm !== '' && Number.isFinite(Number(usuarioArm)) ? Number(usuarioArm) : null,
+    enAlarma,
+    alarmaDesde: enAlarma && dAl ? dAl.toISOString() : null,
+    alarmaTipo: enAlarma ? (tipoAl ?? null) : null,
+    alarmaTipoEtiqueta: enAlarma ? etiquetaTipoEvento(tipoAl) : null,
+    alarmaZona: enAlarma ? zona : null,
+    alarmaNombreZona: enAlarma ? nombreZona(zona, nombreAl) : null,
+  };
+}
+
+/**
+ * Eventos del panel que avisan por push (decisión de Israel, 6/12/2026):
+ * intrusión, pánico, corte de energía y sabotaje. No el armado, pruebas ni restauraciones.
+ */
+export const CODIGOS_PUSH_PANEL = ['BA', 'PA', 'PH', 'AT', 'TA', 'XT'] as const;
+
+export function avisaPushPanel(codigoSia: unknown, esRestauracion: unknown): boolean {
+  if (Number(esRestauracion) === 1 || esRestauracion === true) return false;
+  return (CODIGOS_PUSH_PANEL as readonly string[]).includes(String(codigoSia ?? '').toUpperCase());
+}

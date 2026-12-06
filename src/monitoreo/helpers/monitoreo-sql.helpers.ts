@@ -1,3 +1,4 @@
+import { sqlAlarmaPanel, sqlArmadoPanel } from 'src/alarmas/panel-estado.util';
 import { SelectQueryBuilder } from 'typeorm';
 import { Instalaciones } from 'src/entities/Instalaciones';
 import { Vehiculos } from 'src/entities/Vehiculos';
@@ -150,4 +151,7 @@ export function applyMonitoreoListSelect(
     'uea.recibidoEn AS ueaRecibidoEn',
     'uea.esRestauracion AS ueaEsRestauracion',
   ]);
+  // Paneles (inmuebles): armado y alarma derivados de EventoAlarma (solo se evalúan para inmuebles).
+  qb.addSelect(`CASE WHEN p.idTipoProducto = 3 THEN ${sqlArmadoPanel('d.Id')} END`, 'panelArmado');
+  qb.addSelect(`CASE WHEN p.idTipoProducto = 3 THEN ${sqlAlarmaPanel('d.Id')} END`, 'panelAlarma');
 }

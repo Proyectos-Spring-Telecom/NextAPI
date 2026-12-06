@@ -1,3 +1,5 @@
+import { calcularOnline } from 'src/alarmas/alarmas-mapper';
+import { estadoPanel, type EstadoPanel } from 'src/alarmas/panel-estado.util';
 import { nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
 import { protocoloUbicar } from 'src/comandos/ubicar';
 import { funcionesEquipo, type FuncionesEquipo } from 'src/instalaciones/funciones/funciones-instalacion.util';
@@ -204,7 +206,9 @@ export type MonitoreoInmuebleItem = MonitoreoBase & {
   ultimoHeartbeat: string | null;
   fechaHora: string | null;
   ultimoEventoAlarma: MonitoreoUltimoEventoAlarma | null;
-};
+  /** Comunicación del panel (último heartbeat dentro de SIA_OFFLINE_THRESHOLD_MS). */
+  online: boolean;
+} & EstadoPanel;
 
 export type MonitoreoPosicionItem =
   | MonitoreoVehiculoItem
@@ -320,6 +324,12 @@ function mapUltimoEventoAlarmaRow(
   });
 }
 
+/** Mismo umbral que el scheduler de paneles (SIA_OFFLINE_THRESHOLD_MS, 10 min). */
+function umbralOfflinePanelMs(): number {
+  const v = Number(process.env.SIA_OFFLINE_THRESHOLD_MS ?? 600_000);
+  return Number.isFinite(v) && v > 0 ? v : 600_000;
+}
+
 function mapMonitoreoInmueble(row: Record<string, unknown>): MonitoreoInmuebleItem {
   const ultimoEventoAlarma = mapUltimoEventoAlarmaRow(row);
 
@@ -340,6 +350,8 @@ function mapMonitoreoInmueble(row: Record<string, unknown>): MonitoreoInmuebleIt
     ),
     fechaHora: ultimoEventoAlarma?.recibidoEn ?? null,
     ultimoEventoAlarma,
+    online: calcularOnline(row.ultimoHeartbeatPanel as string | Date | null | undefined, umbralOfflinePanelMs()),
+    ...estadoPanel(row.panelArmado, row.panelAlarma, nowMexicoCityAsUtcDate()),
   };
 }
 
