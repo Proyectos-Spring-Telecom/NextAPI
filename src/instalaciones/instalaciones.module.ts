@@ -1,3 +1,4 @@
+import { FuncionesEquipoController } from './funciones/funciones-equipo.controller';
 import { FuncionesInstalacionController } from './funciones/funciones-instalacion.controller';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -29,7 +30,7 @@ import { InstalacionesService } from './instalaciones.service';
     BitacoraModule,
     TenantFilterModule,
   ],
-  controllers: [InstalacionesController, FuncionesInstalacionController],
+  controllers: [InstalacionesController, FuncionesInstalacionController, FuncionesEquipoController],
   providers: [InstalacionesService],
   exports: [InstalacionesService],
 })
