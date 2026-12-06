@@ -33,3 +33,16 @@ const TODOS: readonly EstatusComando[] = ['pendiente', 'publicado', 'recibido', 
 export function estatusQueAceptan(nuevo: EstadoAck): EstatusComando[] {
   return TODOS.filter((actual) => aplicaAck(actual, nuevo));
 }
+
+/**
+ * Avisos del socket en un ack `recibido` (detalle): el comando no pudo llegar al
+ * equipo en ese momento, sigue en camino hasta que venza. No cambian el estatus.
+ * SIN_CONEXION = el equipo no tiene conexión abierta (apagado, reconectando,
+ * IP reciclada por el carrier); SIN_RESPUESTA = se escribió y no contestó en 20 s.
+ */
+export const AVISOS_COMANDO = ['SIN_CONEXION', 'SIN_RESPUESTA'] as const;
+export type AvisoComando = (typeof AVISOS_COMANDO)[number];
+
+export function esAvisoComando(estado: string, detalle: unknown): detalle is AvisoComando {
+  return estado === 'recibido' && typeof detalle === 'string' && (AVISOS_COMANDO as readonly string[]).includes(detalle);
+}

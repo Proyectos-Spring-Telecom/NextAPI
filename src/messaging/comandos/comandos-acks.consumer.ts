@@ -1,3 +1,4 @@
+import { esAvisoComando } from 'src/comandos/estados-comando';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConsumeMessage } from 'amqplib';
@@ -70,6 +71,17 @@ export class ComandosAcksConsumer {
       this.logger.warn(`ack del comando ${idComando} desde otro equipo (${String(body.deviceId)}): se ignora`);
       return 'ignorado';
     }
+    // Aviso (sin conexión / sin respuesta): solo el detalle, el estatus no cambia.
+    if (esAvisoComando(estado, body.detalle)) {
+      const r = await this.comandosRepo.update(
+        { id: idComando, estatus: In(['pendiente', 'publicado', 'recibido', 'enviado']) },
+        { detalle: body.detalle },
+      );
+      if (!r.affected) return 'ignorado';
+      if (comando.tipo === 'PARO') this.avisarParoSinLlegar(comando, String(body.detalle));
+      await this.notificar(idComando);
+      return 'aplicado';
+    }
     if (!aplicaAck(comando.estatus as EstatusComando, estado)) return 'ignorado';
     const resultado = esObjeto(body.resultado) ? body.resultado : null;
     const at = typeof body.at === 'string' ? isoUtcToMexicoCityAsUtcDate(body.at) : nowMexicoCityAsUtcDate();
@@ -82,7 +94,11 @@ export class ComandosAcksConsumer {
       {
         estatus: estado,
         ...(campo ? { [campo]: at } : {}),
-        ...(body.detalle != null ? { detalle: String(body.detalle).slice(0, 500) } : {}),
+        ...(body.detalle != null
+          ? { detalle: String(body.detalle).slice(0, 500) }
+          : estado === 'confirmado'
+            ? { detalle: null } // ya llegó: se borra el aviso de sin conexión
+            : {}),
         // JSON: TypeORM tipa la columna como objeto parcial; el valor va tal cual.
         ...(resultado ? { resultado: resultado as QueryDeepPartialEntity<ComandosDispositivo>['resultado'] } : {}),
       },
@@ -123,6 +139,19 @@ export class ComandosAcksConsumer {
       );
     } catch (error) {
       this.logger.warn(`comando ${idComando}: no se pudo notificar: ${(error as Error)?.message}`);
+    }
+  }
+
+  /** Paro que no llega: a operación (consola) al momento, para que lo mande por SMS. */
+  private avisarParoSinLlegar(comando: ComandosDispositivo, aviso: string): void {
+    try {
+      this.gateway?.emitPorRoles(
+        'paro:sin-llegar',
+        { idComando: Number(comando.id), idDispositivo: Number(comando.idDispositivo), contenido: comando.contenido, aviso },
+        [1, 2, 3, 4, 5],
+      );
+    } catch (e) {
+      this.logger.warn(`paro ${comando.id}: no se pudo avisar a operación: ${(e as Error)?.message}`);
     }
   }
 

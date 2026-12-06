@@ -49,3 +49,22 @@ describe('ComandosAcksConsumer: paro de motor', () => {
     expect(await t.consumer.aplicar(ack('confirmado', { paro: true, salida1: true }))).toBe('aplicado');
   });
 });
+
+describe('ComandosAcksConsumer: aviso de que el paro no llega', () => {
+  const paro = { id: 41, idDispositivo: 1000199, protocolo: 'suntech', tipo: 'PARO', contenido: 'PARO,1', estatus: 'recibido' };
+
+  it('SIN_CONEXION guarda el detalle sin cambiar el estatus y avisa a operación', async () => {
+    const t = armar(paro);
+    const gateway = { emitPorRoles: jest.fn(), emitComando: jest.fn() };
+    const consumer = new ComandosAcksConsumer(t.comandosRepo as never, { findOne: jest.fn().mockResolvedValue({ id: 1000199, imei: '2300000858' }) } as never, gateway as never);
+    expect(await consumer.aplicar({ ...ack('recibido'), detalle: 'SIN_CONEXION' })).toBe('aplicado');
+    expect(t.comandosRepo.update).toHaveBeenCalledWith(expect.objectContaining({ id: 41 }), { detalle: 'SIN_CONEXION' });
+    expect(gateway.emitPorRoles).toHaveBeenCalledWith('paro:sin-llegar', expect.objectContaining({ idComando: 41, aviso: 'SIN_CONEXION' }), [1, 2, 3, 4, 5]);
+  });
+
+  it('al confirmar se borra el aviso', async () => {
+    const t = armar({ ...paro, estatus: 'enviado', detalle: 'SIN_RESPUESTA' });
+    await t.consumer.aplicar(ack('confirmado', { paro: true }));
+    expect(t.comandosRepo.update).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ estatus: 'confirmado', detalle: null }));
+  });
+});

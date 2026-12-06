@@ -236,8 +236,18 @@ export class ParoMotorService {
       : [];
     const porId = new Map(solicitudes.map((s) => [Number(s.idComando), s]));
 
+    // Para mandar el paro por SMS cuando el equipo no tiene conexión: solo operación (1–5).
+    let sim: { numeroTelefono: string } | null = null;
+    if (Number(alcance.rol) >= EnumRoles.SA && Number(alcance.rol) <= EnumRoles.MONITOREO) {
+      const [r] = (await this.dataSource.query(
+        `SELECT s.NumeroTelefono AS numeroTelefono FROM Instalaciones i JOIN Sims s ON s.Id = i.IdSim WHERE i.Id = ? AND i.Estatus = 1`,
+        [idInstalacion],
+      )) as Array<{ numeroTelefono: string | null }>;
+      sim = r?.numeroTelefono ? { numeroTelefono: String(r.numeroTelefono) } : null;
+    }
     return {
       data: {
+        sim,
         // null = el equipo todavía no reporta su salida (socket sin el campo Paro o sin posición desde el despliegue).
         paro: estado ? { activo: Number(estado.activo) === 1, desde: f(estado.desde), actualizado: f(estado.actualizado) } : null,
         comandos: comandos.map((c) => {
