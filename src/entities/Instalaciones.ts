@@ -103,6 +103,16 @@ export class Instalaciones {
   })
   fechaActualizacion: Date;
 
+  /** Funciones encendidas por operación en esta instalación (además de que el modelo las soporte). */
+  @Column('tinyint', { name: 'Fotos', default: () => "'0'" })
+  fotos: number;
+
+  @Column('tinyint', { name: 'CamaraEnVivo', default: () => "'0'" })
+  camaraEnVivo: number;
+
+  @Column('tinyint', { name: 'ParoMotor', default: () => "'0'" })
+  paroMotor: number;
+
   /** Clase del equipo de esta versión (fase C); un cambio de equipo es de la misma clase. */
   @Column('varchar', { name: 'Clase', length: 12, default: () => "'AVL'" })
   clase: string;

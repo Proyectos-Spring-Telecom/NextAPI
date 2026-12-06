@@ -11,6 +11,7 @@ import { ComandosService } from './comandos.service';
 import { comandoParo, TIPO_PARO } from './comandos-suntech';
 import { itemComando } from './item-comando';
 import type { ParoMotorDto } from './dto/paro-motor.dto';
+import { filaFunciones, funcionesEquipo } from 'src/instalaciones/funciones/funciones-instalacion.util';
 
 const PROTOCOLO = 'suntech';
 /** Marca de CatMarcas cuyos AVL atiende springSuntech. */
@@ -81,6 +82,13 @@ export class ParoMotorService {
     const motivo = String(dto.motivo ?? '').trim();
     if (motivo.length < 5) throw new BadRequestException('El motivo es obligatorio (mínimo 5 caracteres)');
     const equipo = await this.equipoSuntech(alcance, idInstalacion);
+    const fila = await filaFunciones(this.dataSource, idInstalacion);
+    if (!fila || !funcionesEquipo(fila).paroMotor) {
+      throw new ConflictException({
+        message: 'El paro de motor no está habilitado en esta instalación (modelo o instalación). Operación lo enciende en Funciones.',
+        codigo: 'PARO_NO_HABILITADO',
+      });
+    }
 
     let enMovimiento = false;
     if (activar) {

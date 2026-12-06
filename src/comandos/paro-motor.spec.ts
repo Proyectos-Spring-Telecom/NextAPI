@@ -5,10 +5,13 @@ import { comandoParo } from './comandos-suntech';
 import { ParoMotorService } from './paro-motor.service';
 import { nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
 
-function armar(opts: { marca?: string; tipo?: number; velocidad?: number; minutosUltima?: number } = {}) {
+function armar(opts: { marca?: string; tipo?: number; velocidad?: number; minutosUltima?: number; paroModelo?: number; paroInstalacion?: number } = {}) {
   const inserts: unknown[][] = [];
   const query = jest.fn(async (sql: string, params: unknown[] = []) => {
     if (sql.includes('FROM CatModelos')) return [{ nombre: opts.marca ?? 'Suntech' }];
+    if (sql.includes('FROM Instalaciones i')) {
+      return [{ modeloParoMotor: opts.paroModelo ?? 1, instParoMotor: opts.paroInstalacion ?? 1 }];
+    }
     if (sql.includes('FROM UltimaPosicion')) {
       const fecha = new Date(nowMexicoCityAsUtcDate().getTime() - (opts.minutosUltima ?? 1) * 60_000);
       return [{ velocidad: opts.velocidad ?? 0, fechaHora: fecha }];
@@ -93,6 +96,16 @@ describe('ParoMotorService.enviar', () => {
     const t = armar({ velocidad: 60, minutosUltima: 120 });
     await t.service.enviar(alcance, 10, { accion: 'activar', motivo: 'Robo reportado' });
     expect(t.inserts[0][6]).toBe(0);
+  });
+
+  it('sin paro habilitado en el modelo o en la instalación: 409 PARO_NO_HABILITADO y no encola', async () => {
+    for (const o of [{ paroInstalacion: 0 }, { paroModelo: 0 }]) {
+      const { service, comandos } = armar(o);
+      await expect(service.enviar(alcance, 10, { accion: 'activar', motivo: 'robo reportado' } as never)).rejects.toMatchObject({
+        response: { codigo: 'PARO_NO_HABILITADO' },
+      });
+      expect(comandos.encolar).not.toHaveBeenCalled();
+    }
   });
 
   it('solo Suntech AVL; motivo obligatorio', async () => {

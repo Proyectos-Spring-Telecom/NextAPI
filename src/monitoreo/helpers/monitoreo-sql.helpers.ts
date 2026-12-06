@@ -93,6 +93,9 @@ export function applyMonitoreoListSelect(
     'modDisp.camara AS modeloCamara',
     'modDisp.camaraEnVivo AS modeloCamaraEnVivo',
     'modDisp.paroMotor AS modeloParoMotor',
+    'i.fotos AS instFotos',
+    'i.camaraEnVivo AS instCamaraEnVivo',
+    'i.paroMotor AS instParoMotor',
 
     'tc.canal1Activo AS canal1Activo',
     'tc.canal2Activo AS canal2Activo',
