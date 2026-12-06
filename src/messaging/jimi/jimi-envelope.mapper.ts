@@ -130,6 +130,30 @@ export function estadoJimi(
 }
 
 /**
+ * Batería de los Concox que llegan por `jimi.*`. springTrackGas manda `Bateria`
+ * en null; el conector legado manda VOLTIOS en `Bateria` (medido en producción:
+ * 12.4 = la batería del vehículo, no la interna). Posiciones.Bateria es
+ * porcentaje, así que:
+ * - 9–36 V: voltaje del vehículo → `alimentacion` (si no viene ya) y batería null;
+ * - 3.0–4.5 V: batería interna Li-ion → % lineal entre 3.4 V (0 %) y 4.2 V (100 %);
+ * - otro valor o sin dato: null (nunca un porcentaje inventado).
+ */
+export function normalizarBateriaJimi(
+  bateria: unknown,
+  alimentacion: unknown,
+): { bateria: number | null; alimentacion: number | null } {
+  const alim = alimentacion != null && Number.isFinite(Number(alimentacion)) ? Number(alimentacion) : null;
+  const v = bateria != null && Number.isFinite(Number(bateria)) ? Number(bateria) : null;
+  if (v == null) return { bateria: null, alimentacion: alim };
+  if (v >= 9 && v <= 36) return { bateria: null, alimentacion: alim ?? Math.round(v * 100) / 100 };
+  if (v >= 3 && v <= 4.5) {
+    const pct = Math.round(((v - 3.4) / (4.2 - 3.4)) * 100);
+    return { bateria: Math.min(100, Math.max(0, pct)), alimentacion: alim };
+  }
+  return { bateria: null, alimentacion: alim };
+}
+
+/**
  * Mapea payload Jimi → Posiciones.
  * Estado/Ignicion del gateway tal cual (no forzar NULL), salvo SOS, energía y
  * batería sin estado de alerta (estadoJimi).
@@ -142,6 +166,7 @@ export function mapJimiToPosicion(
   if (aco.Lat == null || aco.Lng == null) {
     throw new BadRequestException('posición sin coordenadas: va por ingestSinUbicacion');
   }
+  const energiaBateria = normalizarBateriaJimi(aco.Bateria, aco.Alimentacion);
   return {
     imei,
     lat: aco.Lat,
@@ -157,8 +182,8 @@ export function mapJimiToPosicion(
     energia: aco.Energia,
     idEvento: aco.IdEvento,
     idFoto: null,
-    bateria: aco.Bateria,
-    alimentacion: aco.Alimentacion,
+    bateria: energiaBateria.bateria,
+    alimentacion: energiaBateria.alimentacion,
     gps: aco.GPS != null ? Math.round(Number(aco.GPS)) : null,
     gsm: aco.GSM != null ? Math.round(Number(aco.GSM)) : null,
     movimiento: aco.Movimiento,
