@@ -9,6 +9,8 @@ import { NumerosEmergenciaRelojDto } from './dto/numeros-emergencia.dto';
 import { ConfiguracionRelojDto } from './dto/configuracion-reloj.dto';
 
 const OPERACION = [EnumRoles.SA, EnumRoles.DEV, EnumRoles.ADMIN, EnumRoles.JEFE_MONITOREO, EnumRoles.MONITOREO];
+/** Cliente (6) también maneja su reloj desde NextApp; Usuario (9) no (Israel, 5/12/2026). */
+const CON_CLIENTES = [...OPERACION, EnumRoles.CLIENTE];
 
 @ApiTags('Reloj: comandos')
 @ApiBearerAuth('bearer-token')
@@ -18,7 +20,7 @@ export class RelojComandosController {
   constructor(private readonly reloj: RelojComandosService) {}
 
   @Get('numeros-emergencia')
-  @Roles(...OPERACION, EnumRoles.CLIENTE)
+  @Roles(...CON_CLIENTES)
   @ApiOperation({ summary: 'Números de emergencia del reloj', description: 'De la persona de la instalación (sirven aunque cambie el reloj): `sos` (hasta 3), `centro` y `agenda` (hasta 15).' })
   @ApiParam({ name: 'id', description: 'Instalación activa de clase RELOJ' })
   obtener(@Param('id', ParseIntPipe) id: number, @Request() req) {
@@ -26,7 +28,7 @@ export class RelojComandosController {
   }
 
   @Put('numeros-emergencia')
-  @Roles(...OPERACION, EnumRoles.CLIENTE)
+  @Roles(...CON_CLIENTES)
   @ApiOperation({
     summary: 'Guardar y mandar los números de emergencia al reloj',
     description:
@@ -42,13 +44,26 @@ export class RelojComandosController {
     return this.reloj.guardarNumeros(req.user, id, dto);
   }
 
+  @Get('configuracion')
+  @Roles(...CON_CLIENTES)
+  @ApiOperation({
+    summary: 'Configuración vigente del reloj',
+    description:
+      'Lo último guardado en `RelojConfig` (lo que se mandó al reloj): intervalo de reporte, caída (detección y llamada) y sensibilidad ' +
+      '(1–6; mayor = menos sensible). Si el último comando sigue pendiente, su estatus está en `GET …/reloj/comandos`. Roles 1–6, en su alcance.',
+  })
+  @ApiParam({ name: 'id', description: 'Instalación activa de clase RELOJ' })
+  configuracion(@Param('id', ParseIntPipe) id: number, @Request() req) {
+    return this.reloj.obtenerConfiguracion(req.user, id);
+  }
+
   @Post('configuracion')
-  @Roles(...OPERACION)
+  @Roles(...CON_CLIENTES)
   @ApiOperation({
     summary: 'Guardar y mandar la configuración al reloj',
     description:
       'Solo los campos enviados: intervalo (`UPLOAD`), caída (`FALLDOWN`: detección y llamada) y sensibilidad (`LSSET`, 1–6; mayor = menos ' +
-      'sensible). Se guardan en `RelojConfig` y se mandan al reloj. Nada se manda solo al desplegar ni al instalar. Roles 1–5.',
+      'sensible). Se guardan en `RelojConfig` y se mandan al reloj. Nada se manda solo al desplegar ni al instalar. Roles 1–6, en su alcance.',
   })
   @ApiParam({ name: 'id', description: 'Instalación activa de clase RELOJ' })
   @ApiBody({ type: ConfiguracionRelojDto })
@@ -57,7 +72,7 @@ export class RelojComandosController {
   }
 
   @Get('comandos')
-  @Roles(...OPERACION, EnumRoles.CLIENTE)
+  @Roles(...CON_CLIENTES)
   @ApiOperation({ summary: 'Comandos enviados al reloj y su estatus', description: 'Los últimos 100, más reciente primero.' })
   @ApiParam({ name: 'id', description: 'Instalación activa de clase RELOJ' })
   comandos(@Param('id', ParseIntPipe) id: number, @Request() req) {

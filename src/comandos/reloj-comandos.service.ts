@@ -21,6 +21,17 @@ import type { ConfiguracionRelojDto } from './dto/configuracion-reloj.dto';
 
 const PROTOCOLO = 'fa100s';
 
+/** Forma pública de RelojConfig: booleanos y números, sin la fila cruda. */
+export function configuracionVigente(c: Pick<RelojConfig, 'intervaloReporteSegundos' | 'deteccionCaida' | 'llamadaPorCaida' | 'sensibilidadCaida' | 'fechaActualizacion'>) {
+  return {
+    intervaloReporteSegundos: c.intervaloReporteSegundos == null ? null : Number(c.intervaloReporteSegundos),
+    deteccionCaida: Number(c.deteccionCaida) === 1,
+    llamadaPorCaida: Number(c.llamadaPorCaida) === 1,
+    sensibilidadCaida: Number(c.sensibilidadCaida),
+    fechaActualizacion: c.fechaActualizacion ?? null,
+  };
+}
+
 /**
  * Números de emergencia y configuración del reloj FA100S de una instalación
  * (docs/motor-activos.md §8). Los números son de la persona (producto): se
@@ -158,6 +169,14 @@ export class RelojComandosService {
     });
     await this.comandos.publicar(ids);
     return { status: 'success', message: 'Configuración guardada; se manda al reloj.', data: { comandos: ids } };
+  }
+
+  /** Configuración vigente (RelojConfig) del reloj de la instalación. */
+  async obtenerConfiguracion(alcance: UsuarioAlcance, idInstalacion: number) {
+    const inst = await this.instalacionReloj(alcance, idInstalacion);
+    const c = await this.dataSource.getRepository(RelojConfig).findOne({ where: { idDispositivo: Number(inst.idDispositivo) } });
+    if (!c) throw new NotFoundException('El reloj no tiene configuración (RelojConfig)');
+    return { data: configuracionVigente(c) };
   }
 
   async listarComandos(alcance: UsuarioAlcance, idInstalacion: number) {
