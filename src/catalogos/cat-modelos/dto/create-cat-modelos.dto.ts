@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -40,4 +41,22 @@ export class CreateCatModelosDto {
   @IsNotEmpty()
   @Min(1)
   idCatMarcas!: number;
+
+  @ApiPropertyOptional({ description: 'El modelo trae cámara: la app muestra la galería de fotos (0/1).', example: 0, enum: [0, 1] })
+  @IsOptional()
+  @Type(() => Number)
+  @IsIn([0, 1])
+  camara?: number;
+
+  @ApiPropertyOptional({ description: 'Video en vivo y foto/clip a petición (0/1).', example: 0, enum: [0, 1] })
+  @IsOptional()
+  @Type(() => Number)
+  @IsIn([0, 1])
+  camaraEnVivo?: number;
+
+  @ApiPropertyOptional({ description: 'Admite paro de motor desde Next (0/1).', example: 0, enum: [0, 1] })
+  @IsOptional()
+  @Type(() => Number)
+  @IsIn([0, 1])
+  paroMotor?: number;
 }

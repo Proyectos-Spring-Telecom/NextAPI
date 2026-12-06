@@ -134,6 +134,8 @@ type MonitoreoBase = {
   canal4Activo: number | null;
   /** Dispositivos.Camara (0/1; null si no hay dispositivo). */
   camara: number | null;
+  /** Lo que el equipo puede hacer, por marca/modelo (CatModelos) y el accesorio de cámara del equipo. */
+  funciones: FuncionesEquipo;
   /**
    * `fechaHora` de la última posición si la unidad está en falta de reporte
    * (episodio abierto de `monitoreo:sin-reporte`); null si está al corriente o no aplica.
@@ -207,6 +209,26 @@ export type MonitoreoPosicionItem =
   | MonitoreoPersonaItem
   | MonitoreoInmuebleItem;
 
+export interface FuncionesEquipo {
+  /** Galería de fotos: el modelo trae cámara, el equipo tiene cámara de accesorio o hace video en vivo. */
+  fotos: boolean;
+  /** Video en vivo y foto/clip a petición. */
+  camaraEnVivo: boolean;
+  /** Paro de motor desde Next. */
+  paroMotor: boolean;
+}
+
+/** Funciones del equipo: casillas del modelo (CatModelos) más Dispositivos.Camara (cámara de accesorio). */
+export function funcionesEquipo(row: Record<string, unknown>): FuncionesEquipo {
+  const si = (v: unknown) => Number(v) === 1;
+  const camaraEnVivo = si(row.modeloCamaraEnVivo);
+  return {
+    fotos: camaraEnVivo || si(row.modeloCamara) || si(row.camara),
+    camaraEnVivo,
+    paroMotor: si(row.modeloParoMotor),
+  };
+}
+
 function mapBase(row: Record<string, unknown>): MonitoreoBase {
   return {
     idInstalacion: Number(row.idInstalacion),
@@ -223,6 +245,7 @@ function mapBase(row: Record<string, unknown>): MonitoreoBase {
     canal3Activo: num(row.canal3Activo),
     canal4Activo: num(row.canal4Activo),
     camara: num(row.camara),
+    funciones: funcionesEquipo(row),
     sinReporteDesde: toIso(row.sinReporteDesde as string | Date | null | undefined),
   };
 }

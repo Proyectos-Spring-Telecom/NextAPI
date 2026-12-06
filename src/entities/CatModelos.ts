@@ -25,6 +25,18 @@ export class CatModelos {
   @Column('bigint', { name: 'IdCatMarcas' })
   idCatMarcas: number;
 
+  /** El modelo trae cámara (galería de fotos en la app). Un accesorio por equipo va en Dispositivos.Camara. */
+  @Column('tinyint', { name: 'Camara', default: () => "'0'" })
+  camara: number;
+
+  /** Video en vivo y foto/clip a petición (JT808/JT1078). */
+  @Column('tinyint', { name: 'CamaraEnVivo', default: () => "'0'" })
+  camaraEnVivo: number;
+
+  /** Admite paro de motor desde Next. */
+  @Column('tinyint', { name: 'ParoMotor', default: () => "'0'" })
+  paroMotor: number;
+
   @Column('tinyint', { name: 'Estatus', default: () => "'1'" })
   estatus: number;
 

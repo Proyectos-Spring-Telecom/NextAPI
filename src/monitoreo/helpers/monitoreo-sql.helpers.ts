@@ -90,6 +90,9 @@ export function applyMonitoreoListSelect(
     'td.nombre AS nombreTipoDispositivo',
     'marDisp.nombre AS marcaDispositivo',
     'modDisp.nombre AS modeloDispositivo',
+    'modDisp.camara AS modeloCamara',
+    'modDisp.camaraEnVivo AS modeloCamaraEnVivo',
+    'modDisp.paroMotor AS modeloParoMotor',
 
     'tc.canal1Activo AS canal1Activo',
     'tc.canal2Activo AS canal2Activo',

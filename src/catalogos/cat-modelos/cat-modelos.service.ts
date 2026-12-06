@@ -82,6 +82,9 @@ export class CatModelosService {
         this.repository.create({
           nombre: dto.nombre,
           descripcion: dto.descripcion ?? null,
+          camara: dto.camara ?? 0,
+          camaraEnVivo: dto.camaraEnVivo ?? 0,
+          paroMotor: dto.paroMotor ?? 0,
           idCatMarcas: dto.idCatMarcas,
           estatus: EstatusEnum.ACTIVO,
         }),
