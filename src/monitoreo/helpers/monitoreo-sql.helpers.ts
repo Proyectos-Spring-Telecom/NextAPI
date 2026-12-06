@@ -68,6 +68,7 @@ export function applyMonitoreoListSelect(
   qb.select([
     'i.id AS idInstalacion',
     'i.idCliente AS idCliente',
+    'i.idDispositivo AS idDispositivo',
     'i.idProducto AS idProducto',
     'p.idTipoProducto AS idTipoProducto',
     // Foto del vehículo, activo o persona (S3); null si no tiene.

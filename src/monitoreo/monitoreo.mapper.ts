@@ -193,6 +193,7 @@ export type MonitoreoUltimoEventoAlarma = NonNullable<
 >;
 
 export type MonitoreoInmuebleItem = MonitoreoBase & {
+  idPanel: number | null;
   cliente: string | null;
   imei: string | null;
   inmueble: string | null;
@@ -335,6 +336,8 @@ function mapMonitoreoInmueble(row: Record<string, unknown>): MonitoreoInmuebleIt
 
   return {
     ...mapBase(row),
+    /** Id del panel (IdDispositivo): el mismo `idPanel` del socket `/alarmas` y de GET /alarmas/paneles/:id. */
+    idPanel: num(row.idDispositivo),
     cliente: str(row.nombreCompletoCliente),
     imei: imeiToString(row.imeiDispositivo),
     inmueble: str(row.inmueble),
