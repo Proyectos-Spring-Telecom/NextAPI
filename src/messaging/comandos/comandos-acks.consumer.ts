@@ -24,6 +24,15 @@ const FECHA_POR_ESTADO: Partial<Record<EstadoAck, keyof ComandosDispositivo>> = 
  * comando. Un ack de otro equipo, de un comando inexistente o que haría
  * retroceder el estatus se ignora (ack del mensaje, sin DLQ).
  */
+/**
+ * Quién recibe `comando:actualizacion`, igual que su GET: reloj (`…/reloj/comandos`)
+ * y paro de motor (`…/paro`, el cliente también lo manda desde NextApp) llegan
+ * también al rol 6; lo demás (TrackCam, parámetros) solo a operación.
+ */
+export function audienciaComando(c: { protocolo?: string | null; tipo?: string | null }): 'operacion' | 'operacion_y_cliente' {
+  return c.protocolo === 'fa100s' || c.tipo === 'PARO' ? 'operacion_y_cliente' : 'operacion';
+}
+
 @Injectable()
 export class ComandosAcksConsumer {
   private readonly logger = new Logger(ComandosAcksConsumer.name);
@@ -107,10 +116,10 @@ export class ComandosAcksConsumer {
         select: { id: true },
       });
       if (!inst) return;
-      // Mismos roles que los GET: reloj 1–6 (`…/reloj/comandos`), TrackCam 1–5.
+      // Mismos roles que los GET: reloj y paro 1–6, TrackCam 1–5.
       this.gateway.emitComando(
         { idInstalacion: Number(inst.id), idDispositivo: Number(comando.idDispositivo), comando: itemComando(comando) },
-        comando.protocolo === 'fa100s' ? 'operacion_y_cliente' : 'operacion',
+        audienciaComando(comando),
       );
     } catch (error) {
       this.logger.warn(`comando ${idComando}: no se pudo notificar: ${(error as Error)?.message}`);
