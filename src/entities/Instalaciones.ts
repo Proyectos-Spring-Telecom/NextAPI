@@ -113,6 +113,14 @@ export class Instalaciones {
   @Column('tinyint', { name: 'ParoMotor', default: () => "'0'" })
   paroMotor: number;
 
+  /** km/h a partir de los cuales esta unidad va en exceso de velocidad (Estado 7); null = umbral del equipo. */
+  @Column('smallint', { name: 'VelocidadMaxima', nullable: true, unsigned: true })
+  velocidadMaxima: number | null;
+
+  /** El cliente puede cambiar la velocidad máxima (operación siempre puede). */
+  @Column('tinyint', { name: 'VelocidadApp', default: () => "'0'" })
+  velocidadApp: number;
+
   /** Clase del equipo de esta versión (fase C); un cambio de equipo es de la misma clase. */
   @Column('varchar', { name: 'Clase', length: 12, default: () => "'AVL'" })
   clase: string;

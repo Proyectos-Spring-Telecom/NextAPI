@@ -346,6 +346,24 @@ Timeout: **90 s** (1 canal) / **150 s** (multi).
 
 ---
 
+### 11.8 Velocidad máxima por instalación (08/12/2026)
+
+Cada instalación puede tener su propio límite de exceso de velocidad; no todos los clientes operan con 90 km/h. Columnas `Instalaciones.VelocidadMaxima` (km/h, null = sin límite propio) y `Instalaciones.VelocidadApp` (el cliente puede cambiarla). `deploy/sql/InstalacionesVelocidadMaxima.sql`, que se corre antes del despliegue.
+
+- `GET /instalaciones/:id/velocidad-maxima` (roles 1–6 y usuario) → `{ data: { velocidadMaxima, velocidadApp, porOmision: 90, puedeCambiar } }`.
+- `PATCH /instalaciones/:id/velocidad-maxima` con `{ velocidadMaxima?: 20–200 | null, velocidadApp?: boolean }`. Solo cambian los campos enviados.
+  - Operación (roles 1–5) cambia los dos.
+  - El cliente (rol 6) solo cambia `velocidadMaxima`, y solo con `velocidadApp` encendido. Sin él recibe 409 `VELOCIDAD_NO_HABILITADA`; si manda `velocidadApp` recibe 403.
+  - Cada cambio va a la bitácora (módulo Instalaciones) con el valor anterior.
+- Al guardar cada posición (§12.3), con límite propio:
+  - arriba del límite → `Estado 7` (una transmisión periódica pasa a `IdEvento 6`);
+  - en el límite o abajo, el exceso que marcó el equipo con su propio umbral vuelve a movimiento (1) o detenido (0), y su `IdEvento 6` pasa a 9.
+  - No pisa alertas (pánico, puerta, energía, ADAS, DSM…). La geocerca (8) se evalúa después y sigue mandando.
+  - El aviso `exceso.velocidad` de NextApp sale solo, porque depende del cambio a `Estado 7`.
+- Sin límite propio no cambia nada: el equipo marca el exceso con su umbral.
+- El tablero cuenta el exceso con el límite de cada unidad, o con 90 si no tiene.
+- Aplica desde la siguiente posición; lo ya guardado no se recalcula.
+
 ### 11.x Alertas atendidas (03/12/2026)
 
 - `GET /monitoreo/list` y `monitoreo:actualizacion` agregan `alertaAtendida` (true solo si la alerta actual ya se atendió), `alertaAtendidaEn`, `idIncidenteAlerta`, `alertaAtendidaPor`, `alertaComentario`.
@@ -432,6 +450,7 @@ Recomendado: `eventId` determinista por posición (reenvío = duplicado); `recei
 3. `Foto1..3` → INSERT `Fotos` → ids.
 4. `Video1..3` → INSERT `Videos` → ids.
 5. INSERT `Posiciones` (Estado/Ignicion del payload; FKs media; **`IdFoto: null`**).
+   - Velocidad máxima de la instalación → `Estado=7` arriba del límite; abajo quita el 7 del equipo (§11.8).
    - Geocerca → `Estado=8` (tipos 1/3/4/5/6; no pisa 2/3/10).
    - AVL/TRACKCAM/TRACKGAS + `Estado=0` + `Velocidad=0` → puede subir a 4/5/6.
 6. Trigger BD → NULL + espejo `UltimaPosicion`.

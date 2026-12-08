@@ -29,6 +29,7 @@ import {
   estaFueraDeAlgunaGeocerca,
   ESTADO_FUERA_GEOCERCA,
 } from './estado-geocerca.util';
+import { marchaConVelocidadMaxima } from 'src/instalaciones/velocidad/velocidad-maxima.util';
 import {
   debeAplicarTiempoDetenido,
   estadoPorMinutosDetenido,
@@ -162,6 +163,8 @@ export class PosicionIngestService {
         req.media,
         posicionData,
       );
+
+      await this.aplicarVelocidadMaximaSiCorresponde(manager, req.imei, req.idInstalacion, posicionData);
 
       await this.aplicarGeocercaSiCorresponde(
         manager,
@@ -384,6 +387,38 @@ export class PosicionIngestService {
       );
       return false;
     }
+  }
+
+  /**
+   * Velocidad máxima de la instalación (8/12/2026): arriba del límite → Estado 7;
+   * en o abajo, el exceso que marcó el equipo con su propio umbral se quita.
+   * Va antes que la geocerca (Estado 8 sigue mandando). Sin límite propio no
+   * cambia nada (`marchaConVelocidadMaxima`).
+   */
+  private async aplicarVelocidadMaximaSiCorresponde(
+    manager: EntityManager,
+    imei: string,
+    idInstalacion: number | null | undefined,
+    posicionData: Partial<Posiciones>,
+  ): Promise<void> {
+    const id = Number(idInstalacion);
+    const [fila]: Array<{ limite: number | null }> =
+      Number.isFinite(id) && id > 0
+        ? await manager.query('SELECT VelocidadMaxima AS limite FROM Instalaciones WHERE Id = ? AND Estatus = 1', [id])
+        : await manager.query(
+            `SELECT i.VelocidadMaxima AS limite FROM Instalaciones i JOIN Dispositivos d ON d.Id = i.IdDispositivo
+              WHERE d.Imei = ? AND i.Estatus = 1 ORDER BY i.Id DESC LIMIT 1`,
+            [imei],
+          );
+    if (fila?.limite == null) return;
+    const antes = { estado: posicionData.estado ?? null, idEvento: posicionData.idEvento ?? null };
+    const marcha = marchaConVelocidadMaxima({ ...antes, velocidad: posicionData.velocidad, limite: fila.limite });
+    if (marcha.estado === antes.estado && marcha.idEvento === antes.idEvento) return;
+    this.logger.debug(
+      `[PosicionIngest] velocidad imei=${imei} ${posicionData.velocidad ?? 0}/${fila.limite} km/h → Estado ${antes.estado ?? 'NULL'}→${marcha.estado ?? 'NULL'}, IdEvento ${antes.idEvento ?? 'NULL'}→${marcha.idEvento ?? 'NULL'}`,
+    );
+    posicionData.estado = marcha.estado as Posiciones['estado'];
+    posicionData.idEvento = marcha.idEvento as Posiciones['idEvento'];
   }
 
   /**

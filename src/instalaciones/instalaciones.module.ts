@@ -1,5 +1,6 @@
 import { FuncionesEquipoController } from './funciones/funciones-equipo.controller';
 import { FuncionesInstalacionController } from './funciones/funciones-instalacion.controller';
+import { VelocidadMaximaController } from './velocidad/velocidad-maxima.controller';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Instalaciones } from 'src/entities/Instalaciones';
@@ -30,7 +31,7 @@ import { InstalacionesService } from './instalaciones.service';
     BitacoraModule,
     TenantFilterModule,
   ],
-  controllers: [InstalacionesController, FuncionesInstalacionController, FuncionesEquipoController],
+  controllers: [InstalacionesController, FuncionesInstalacionController, FuncionesEquipoController, VelocidadMaximaController],
   providers: [InstalacionesService],
   exports: [InstalacionesService],
 })

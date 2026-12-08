@@ -25,6 +25,7 @@ import { Vehiculos } from 'src/entities/Vehiculos';
 import { num, str } from 'src/monitoreo/monitoreo.mapper';
 import { MonitoreoService } from 'src/monitoreo/monitoreo.service';
 import { nowMexicoCityMysql } from 'src/utils/datetime-mexico.util';
+import { excedeVelocidad, limiteVelocidad } from 'src/instalaciones/velocidad/velocidad-maxima.util';
 import {
   CACHE_ALERTAS_MS,
   CACHE_MS,
@@ -172,6 +173,8 @@ type InstalacionBase = {
   /** VigenteDesde 'YYYY-MM-DD HH:mm:ss' */
   vigenteDesde: string | null;
   idHistoricoInstalacion: number | null;
+  /** Instalaciones.VelocidadMaxima (km/h); null = 90 */
+  velocidadMaxima: number | null;
   /** UltimaPosicion.FechaHora 'YYYY-MM-DD HH:mm:ss' */
   fechaHora: string | null;
   velocidad: number | null;
@@ -521,6 +524,7 @@ export class DashboardService {
         's.numeroTelefono AS numeroSim',
         "DATE_FORMAT(i.vigenteDesde, '%Y-%m-%d %H:%i:%s') AS vigenteDesde",
         'i.idHistoricoInstalacion AS idHistoricoInstalacion',
+        'i.velocidadMaxima AS velocidadMaxima',
         'CASE WHEN pa.idDispositivo IS NULL THEN 0 ELSE 1 END AS tienePanel',
         'pa.ultimoHeartbeat AS ultimoHeartbeat',
         "DATE_FORMAT(pa.ultimoHeartbeat, '%Y-%m-%d %H:%i:%s') AS ultimoHeartbeatTexto",
@@ -566,6 +570,7 @@ export class DashboardService {
         ultimoHeartbeatTexto: str(row.ultimoHeartbeatTexto),
         vigenteDesde: str(row.vigenteDesde),
         idHistoricoInstalacion: num(row.idHistoricoInstalacion),
+        velocidadMaxima: num(row.velocidadMaxima),
         fechaHora: str(row.upFechaHora),
         velocidad: num(row.upVelocidad),
         estado: num(row.upEstado),
@@ -635,18 +640,26 @@ export class DashboardService {
   ): Promise<Excesos> {
     const fechas = fechasAlertas(ahora.slice(0, 10));
     const desde = `${fechas[0]} 00:00:00`;
+    // Cada unidad con su velocidad máxima (o 90): el filtro barato usa la más baja configurada.
+    const [minimo]: Array<{ v: number | null }> = await this.posicionesRepo.query(
+      'SELECT MIN(VelocidadMaxima) AS v FROM Instalaciones WHERE Estatus = 1 AND VelocidadMaxima IS NOT NULL',
+    );
+    const umbralMinimo = Math.min(VELOCIDAD_EXCESO, limiteVelocidad(minimo?.v) ?? VELOCIDAD_EXCESO);
 
     const filas: Record<string, unknown>[] = [];
     if (imeis === null) {
       const rows: Record<string, unknown>[] = await this.posicionesRepo.query(
-        `SELECT CAST(Imei AS CHAR) AS imei,
+        `SELECT CAST(Posiciones.Imei AS CHAR) AS imei,
                 DATE_FORMAT(FechaHora, '%Y-%m-%d') AS fecha,
                 COUNT(*) AS reportes,
                 MAX(Velocidad) AS velocidadMax
            FROM Posiciones
-          WHERE Velocidad > ? AND FechaHora >= ? AND FechaHora <= ?
-          GROUP BY Imei, DATE_FORMAT(FechaHora, '%Y-%m-%d')`,
-        [VELOCIDAD_EXCESO, desde, ahora],
+          LEFT JOIN Dispositivos dLim ON dLim.Imei = Posiciones.Imei
+          LEFT JOIN Instalaciones iLim ON iLim.IdDispositivo = dLim.Id AND iLim.Estatus = 1
+          WHERE Velocidad > ? AND Velocidad > COALESCE(iLim.VelocidadMaxima, ?)
+            AND FechaHora >= ? AND FechaHora <= ?
+          GROUP BY Posiciones.Imei, DATE_FORMAT(FechaHora, '%Y-%m-%d')`,
+        [umbralMinimo, VELOCIDAD_EXCESO, desde, ahora],
       );
       filas.push(...rows);
     } else {
@@ -661,9 +674,10 @@ export class DashboardService {
                FROM Posiciones p
                ${SQL_VIGENCIA_ACTUAL}
               WHERE p.Imei IN (${lote.map(() => '?').join(', ')})
-                AND p.Velocidad > ? AND p.FechaHora >= ? AND p.FechaHora <= ?
+                AND p.Velocidad > ? AND p.Velocidad > COALESCE(iVig.VelocidadMaxima, ?)
+                AND p.FechaHora >= ? AND p.FechaHora <= ?
               GROUP BY p.Imei, DATE_FORMAT(p.FechaHora, '%Y-%m-%d')`,
-            [...lote, VELOCIDAD_EXCESO, desde, ahora],
+            [...lote, umbralMinimo, VELOCIDAD_EXCESO, desde, ahora],
           );
         filas.push(...rows);
       }
@@ -931,7 +945,7 @@ function grupoMovimiento(
 ): GrupoMovimiento {
   const velocidad = u.velocidad ?? 0;
   if (esSinReporte(u, limiteSinReporte)) return 'sinReporte';
-  if (velocidad > VELOCIDAD_EXCESO || u.estado === ESTADO_EXCESO) {
+  if (excedeVelocidad(velocidad, u.velocidadMaxima) || u.estado === ESTADO_EXCESO) {
     return 'exceso';
   }
   if (u.estado === ESTADO_MOVIMIENTO || velocidad > VELOCIDAD_MOVIMIENTO) {
