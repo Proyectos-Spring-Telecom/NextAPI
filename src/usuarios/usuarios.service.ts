@@ -53,6 +53,7 @@ import {
   difiereConjunto,
   resolveIdRolAsignable,
 } from './usuarios-alcance';
+import { DOS_FACTOR_INACTIVO, estadoDosFactor, puedeVerDosFactor, type EstadoDosFactor } from './usuarios-dos-factor';
 
 /** Roles que pueden ver las soluciones asignadas de los usuarios en listados. */
 const ROLES_VEN_SOLUCIONES_USUARIO: readonly number[] = [
@@ -110,6 +111,21 @@ export class UsuariosService {
       lista.push({ id: Number(r.id), codigo: String(r.codigo ?? ''), nombre: String(r.nombre ?? '') });
       mapa.set(idUsuario, lista);
     }
+    return mapa;
+  }
+
+  /** Doble factor por usuario en UNA consulta (solo Activo y FechaActivacion; nunca el secreto). */
+  private async obtenerDosFactorPorUsuarios(idsUsuarios: number[]): Promise<Map<number, EstadoDosFactor>> {
+    const mapa = new Map<number, EstadoDosFactor>();
+    const ids = [...new Set(idsUsuarios.map(Number).filter((n) => Number.isFinite(n) && n > 0))];
+    if (ids.length === 0) return mapa;
+    const rows = await this.usuarioRepository.query(
+      `SELECT IdUsuario AS idUsuario, Activo AS activo, FechaActivacion AS fechaActivacion
+         FROM UsuariosDosFactor
+        WHERE IdUsuario IN (${ids.map(() => '?').join(', ')})`,
+      ids,
+    );
+    for (const r of rows ?? []) mapa.set(Number(r.idUsuario), estadoDosFactor(r));
     return mapa;
   }
 
@@ -221,8 +237,13 @@ ${excludeSelf}`;
         ? await this.obtenerSolucionesPorUsuarios(usuarios.map((item) => Number(item.Id)))
         : null;
 
+      const mapaDosFactor = puedeVerDosFactor(rol)
+        ? await this.obtenerDosFactorPorUsuarios(usuarios.map((item) => Number(item.Id)))
+        : null;
+
       const data = usuarios.map((item) => ({
         ...item,
+        ...(mapaDosFactor ? { dosFactor: mapaDosFactor.get(Number(item.Id)) ?? DOS_FACTOR_INACTIVO } : {}),
         Id: Number(item.Id),
         IdRol: Number(item.IdRol),
         IdCliente: Number(item.IdCliente),
@@ -319,8 +340,13 @@ ORDER BY u.Id DESC
         ? await this.obtenerSolucionesPorUsuarios(usuarios.map((item) => Number(item.Id)))
         : null;
 
+      const mapaDosFactor = puedeVerDosFactor(rol)
+        ? await this.obtenerDosFactorPorUsuarios(usuarios.map((item) => Number(item.Id)))
+        : null;
+
       const data = usuarios.map((item) => ({
         ...item,
+        ...(mapaDosFactor ? { dosFactor: mapaDosFactor.get(Number(item.Id)) ?? DOS_FACTOR_INACTIVO } : {}),
         Id: Number(item.Id),
         IdRol: Number(item.IdRol),
         IdCliente: Number(item.IdCliente),
@@ -476,8 +502,12 @@ ORDER BY u.Id DESC`,
       const mapaSoluciones = this.puedeVerSoluciones(rol)
         ? await this.obtenerSolucionesPorUsuarios(usuarioData.map((item) => Number(item.id)))
         : null;
+      const mapaDosFactor = puedeVerDosFactor(rol)
+        ? await this.obtenerDosFactorPorUsuarios(usuarioData.map((item) => Number(item.id)))
+        : null;
       const usuario = usuarioData.map((item) => ({
         ...item,
+        ...(mapaDosFactor ? { dosFactor: mapaDosFactor.get(Number(item.id)) ?? DOS_FACTOR_INACTIVO } : {}),
         id: Number(item.id),
         idRol: Number(item.idRol),
         idCliente: Number(item.idCliente),

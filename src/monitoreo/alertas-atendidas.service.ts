@@ -2,14 +2,14 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { EnumTipoProducto, EstatusIncidente } from 'src/common/estatus.enum';
-import { eventoIncidente } from 'src/incidentes/incidentes-alerta.util';
+import { ESTADOS_ALERTA_CONSOLA, eventoIncidente } from 'src/incidentes/incidentes-alerta.util';
 import { nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
 import { toIso, type MonitoreoPosicionItem } from './monitoreo.mapper';
 
-/** Caso A: alertas con incidente en Consola (se atienden al cerrar el incidente). */
-export const ESTADOS_ATENCION_CONSOLA: ReadonlySet<number> = new Set([2, 8]);
-/** Caso B: alertas sin incidente (se atienden con "Enterado" por episodio). */
-export const ESTADOS_ENTERADO: ReadonlySet<number> = new Set([3, 9, 10, 11]);
+/** Caso A: alertas con incidente en Consola (se atienden al cerrar el incidente). Mismos estados que abren incidente. */
+export const ESTADOS_ATENCION_CONSOLA: ReadonlySet<number> = ESTADOS_ALERTA_CONSOLA;
+/** Caso B: alertas sin incidente (se atienden con "Enterado" por episodio). La secundaria (3) pasó a Consola el 07/12/2026. */
+export const ESTADOS_ENTERADO: ReadonlySet<number> = new Set([9, 10, 11]);
 
 /** Lo que se agrega a cada ítem de `monitoreo/list` y del socket. */
 export type AlertaAtendida = {
@@ -212,7 +212,7 @@ export class AlertasAtendidasService {
   }
 
   /**
-   * "Enterado" de alertas sin incidente (3, 9, 10, 11) del episodio actual.
+   * "Enterado" de alertas sin incidente (9, 10, 11) del episodio actual.
    * Idempotente. Cada ítem se valida contra el estado actual de la unidad:
    * si ya cambió, no se marca (la alerta nueva debe contar).
    */
@@ -227,7 +227,7 @@ export class AlertasAtendidasService {
       const idInstalacion = Number(it.idInstalacion);
       const estado = Number(it.estado);
       if (!ESTADOS_ENTERADO.has(estado)) {
-        resultados.push({ idInstalacion, estado, ok: false, motivo: 'Solo 3, 9, 10 y 11 se marcan como enterado; 2 y 8 se atienden en Consola' });
+        resultados.push({ idInstalacion, estado, ok: false, motivo: 'Solo 9, 10 y 11 se marcan como enterado; 2, 3 y 8 se atienden en Consola' });
         continue;
       }
       await visible(idInstalacion);

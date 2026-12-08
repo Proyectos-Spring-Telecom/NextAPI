@@ -62,7 +62,7 @@ export class CatMarcasService {
     excludeId?: number,
   ): Promise<void> {
     const existente = await this.repository.findOne({ where: { nombre } });
-    if (existente && existente.id !== excludeId) {
+    if (existente && Number(existente.id) !== Number(excludeId)) {
       throw new ConflictException('El nombre de la marca ya existe');
     }
   }

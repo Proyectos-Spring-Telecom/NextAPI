@@ -63,7 +63,7 @@ export class CatModelosService {
     const existente = await this.repository.findOne({
       where: { nombre, idCatMarcas },
     });
-    if (existente && existente.id !== excludeId) {
+    if (existente && Number(existente.id) !== Number(excludeId)) {
       throw new ConflictException(
         'El modelo ya existe para esta marca',
       );
@@ -201,7 +201,7 @@ export class CatModelosService {
       if (
         (dto.nombre && dto.nombre !== entity.nombre) ||
         (dto.idCatMarcas !== undefined &&
-          dto.idCatMarcas !== entity.idCatMarcas)
+          Number(dto.idCatMarcas) !== Number(entity.idCatMarcas))
       ) {
         await this.assertNombreDisponibleEnMarca(
           dto.nombre ?? entity.nombre,

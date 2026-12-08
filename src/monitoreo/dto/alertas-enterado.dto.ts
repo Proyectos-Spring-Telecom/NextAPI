@@ -8,8 +8,8 @@ export class AlertaEnteradoItemDto {
   @Min(1)
   idInstalacion: number;
 
-  @ApiProperty({ enum: [3, 9, 10, 11], example: 10, description: 'Estado actual de la unidad: 3 secundaria, 9 batería baja, 10 falta de energía, 11 movimiento' })
-  @IsIn([3, 9, 10, 11])
+  @ApiProperty({ enum: [9, 10, 11], example: 10, description: 'Estado actual de la unidad: 9 batería baja, 10 falta de energía, 11 movimiento (la secundaria 3 se atiende en Consola)' })
+  @IsIn([9, 10, 11])
   estado: number;
 }
 

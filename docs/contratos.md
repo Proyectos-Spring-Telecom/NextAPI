@@ -349,8 +349,8 @@ Timeout: **90 s** (1 canal) / **150 s** (multi).
 ### 11.x Alertas atendidas (03/12/2026)
 
 - `GET /monitoreo/list` y `monitoreo:actualizacion` agregan `alertaAtendida` (true solo si la alerta actual ya se atendió), `alertaAtendidaEn`, `idIncidenteAlerta`, `alertaAtendidaPor`, `alertaComentario`.
-- Caso A (2, 8, pánico de panel): incidente cerrado del mismo episodio.
-- Caso B (3, 9, 10, 11): `POST /monitoreo/alertas/enterado` (roles 1–5) `{ items: [{ idInstalacion, estado }], comentario? }` → tabla `AlertasRevisadas` por episodio (`deploy/sql/AlertasRevisadas.sql`).
+- Caso A (2, 3, 8, pánico de panel): incidente cerrado del mismo episodio. La secundaria (3) abre incidente desde el 07/12/2026.
+- Caso B (9, 10, 11): `POST /monitoreo/alertas/enterado` (roles 1–5) `{ items: [{ idInstalacion, estado }], comentario? }` → tabla `AlertasRevisadas` por episodio (`deploy/sql/AlertasRevisadas.sql`).
 - Evento `monitoreo:alerta-atendida`.
 - Detalle para el front en `front-next.md` §38. No cambia estados, Posiciones, triggers ni Consola.
 

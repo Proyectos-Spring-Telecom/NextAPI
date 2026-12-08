@@ -9,11 +9,12 @@ import {
 
 describe('incidentes-alerta.util', () => {
   it('reconoce solo los estados de alerta de Consola', () => {
-    for (const e of [2, 8, '2']) {
+    // 07/12/2026: la secundaria (3) vuelve a abrir incidente.
+    for (const e of [2, 3, 8, '2', '3']) {
       expect(esEstadoAlertaConsola(e)).toBe(true);
     }
-    // 20/11/2026: secundaria, batería baja, falta de energía y movimiento ya no abren incidente.
-    for (const e of [0, 1, 3, 4, 5, 6, 7, 9, 10, 11, null, undefined, '', 'x', 2.5]) {
+    // Batería baja, falta de energía y movimiento siguen sin abrir incidente.
+    for (const e of [0, 1, 4, 5, 6, 7, 9, 10, 11, null, undefined, '', 'x', 2.5]) {
       expect(esEstadoAlertaConsola(e)).toBe(false);
     }
   });
@@ -23,6 +24,9 @@ describe('incidentes-alerta.util', () => {
     expect(iniciaAlertaConsola(8, null)).toBe(true);
     expect(iniciaAlertaConsola(8, 2)).toBe(true);
     expect(iniciaAlertaConsola(10, 0)).toBe(false);
+    expect(iniciaAlertaConsola(3, 1)).toBe(true);
+    expect(iniciaAlertaConsola(3, 2)).toBe(true);
+    expect(iniciaAlertaConsola(3, 3)).toBe(false);
   });
 
   it('no inicia si la unidad ya estaba en la misma alerta', () => {

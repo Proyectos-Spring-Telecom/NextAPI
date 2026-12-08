@@ -49,7 +49,7 @@ export class MonitoreoController {
   @HttpCode(200)
   @Roles(EnumRoles.SA, EnumRoles.DEV, EnumRoles.ADMIN, EnumRoles.JEFE_MONITOREO, EnumRoles.MONITOREO)
   @ApiOperation({
-    summary: 'Enterado de alertas sin incidente (3, 9, 10, 11)',
+    summary: 'Enterado de alertas sin incidente (9, 10, 11)',
     description: [
       'Marca como revisada la alerta ACTUAL (episodio) de cada instalación: deja de contar y de sonar en el header.',
       'La unidad sigue mostrando su estado real. Si sale del estado y vuelve a entrar, vuelve a contar.',
