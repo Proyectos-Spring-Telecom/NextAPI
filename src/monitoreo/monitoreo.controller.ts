@@ -199,6 +199,7 @@ export class MonitoreoController {
       'Body opcional: `{ "channelId": 1 }` (1–4).',
       'Sin `channelId` → todos los canales activos del registry (máx. 4).',
       'Timeout ≥ 90 s. Persistencia vía AMQP `jt808.position` (no duplica INSERT).',
+      'Exige `funciones.fotos` de la instalación (409 `CAMARA_NO_HABILITADA` si está apagada); no depende de Cámara en vivo.',
     ].join('\n'),
   })
   @ApiParam({ name: 'idInstalacion', type: Number })

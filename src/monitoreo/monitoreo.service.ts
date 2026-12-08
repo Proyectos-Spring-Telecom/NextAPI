@@ -26,7 +26,7 @@ import { Dispositivos } from 'src/entities/Dispositivos';
 import { PuntosInteres } from 'src/entities/PuntosInteres';
 import { Usuarios } from 'src/entities/Usuarios';
 import { Fotos } from 'src/entities/Fotos';
-import { filaFunciones, funcionesEquipo } from 'src/instalaciones/funciones/funciones-instalacion.util';
+import { errorFuncionCamara, filaFunciones, funcionesEquipo, type FuncionCamara } from 'src/instalaciones/funciones/funciones-instalacion.util';
 import { TelemetryIngestLog } from 'src/entities/TelemetryIngestLog';
 import { Videos } from 'src/entities/Videos';
 import { UsuariosInstalaciones } from 'src/entities/UsuariosInstalaciones';
@@ -332,7 +332,7 @@ export class MonitoreoService {
     alcance: UsuarioAlcance,
   ): Promise<TrackcamGatewayPhotoResponse> {
     await this.tenantFilter.assertInstalacionVisible(alcance, idInstalacion);
-    await this.exigirCamaraEnVivo(idInstalacion);
+    await this.exigirFuncionCamara(idInstalacion, 'fotos');
     const device = await this.resolveTrackcamDevice(idInstalacion);
     return this.trackcamGateway.startPhoto({
       accessToken,
@@ -353,7 +353,7 @@ export class MonitoreoService {
     alcance: UsuarioAlcance,
   ): Promise<TrackcamGatewayVideoResponse> {
     await this.tenantFilter.assertInstalacionVisible(alcance, idInstalacion);
-    await this.exigirCamaraEnVivo(idInstalacion);
+    await this.exigirFuncionCamara(idInstalacion, 'camaraEnVivo');
     const device = await this.resolveTrackcamDevice(idInstalacion);
     return this.trackcamGateway.captureVideo({
       accessToken,
@@ -364,14 +364,14 @@ export class MonitoreoService {
     });
   }
 
-  /** Foto/clip a petición: el modelo lo soporta y la instalación lo tiene encendido. */
-  private async exigirCamaraEnVivo(idInstalacion: number): Promise<void> {
+  /**
+   * Foto a petición exige `fotos`; clip exige `camaraEnVivo` (igual que el gateway TrackCam):
+   * el modelo lo soporta y la instalación lo tiene encendido.
+   */
+  private async exigirFuncionCamara(idInstalacion: number, funcion: FuncionCamara): Promise<void> {
     const fila = await filaFunciones(this.instalacionesRepo.manager, idInstalacion);
-    if (!fila || !funcionesEquipo(fila).camaraEnVivo) {
-      throw new ConflictException({
-        message: 'La cámara a petición no está habilitada en esta instalación. Operación la enciende en Funciones.',
-        codigo: 'CAMARA_NO_HABILITADA',
-      });
+    if (!fila || !funcionesEquipo(fila)[funcion]) {
+      throw new ConflictException(errorFuncionCamara(funcion));
     }
   }
 

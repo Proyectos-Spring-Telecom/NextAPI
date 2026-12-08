@@ -62,3 +62,17 @@ export async function filaFunciones(db: DataSource | EntityManager, idInstalacio
   )) as FilaFunciones[];
   return r ?? null;
 }
+
+/** Funciones de cámara a petición: la foto exige `fotos`; clip y en vivo exigen `camaraEnVivo`. */
+export type FuncionCamara = 'fotos' | 'camaraEnVivo';
+
+/** Cuerpo del 409 cuando la función de cámara no está habilitada (mismo `codigo` que el gateway). */
+export function errorFuncionCamara(funcion: FuncionCamara): { message: string; codigo: 'CAMARA_NO_HABILITADA' } {
+  return {
+    message:
+      funcion === 'fotos'
+        ? 'La foto a petición no está habilitada en esta instalación. Operación la enciende en Funciones.'
+        : 'La cámara a petición no está habilitada en esta instalación. Operación la enciende en Funciones.',
+    codigo: 'CAMARA_NO_HABILITADA',
+  };
+}
