@@ -31,6 +31,12 @@ describe('estado del panel', () => {
     expect(estadoPanel(null, `PA${S}2026-12-05 10:00:00${S}1${S}${S}panico`, ahora).enAlarma).toBe(false);
   });
 
+  it('el cierre del incidente en la Consola termina la alarma; sin cerrar sigue', () => {
+    const base = `PH${S}2026-12-06 11:50:00${S}1${S}Boton_B${S}panico_asalto`;
+    expect(estadoPanel(null, `${base}${S}1`, ahora).enAlarma).toBe(false);
+    expect(estadoPanel(null, `${base}${S}0`, ahora)).toMatchObject({ enAlarma: true, alarmaTipoEtiqueta: 'Pánico por asalto', alarmaNombreZona: 'Boton_B' });
+  });
+
   it('nombre de zona: el del panel o «Zona N»', () => {
     expect(nombreZona(4, ' Bodega ')).toBe('Bodega');
     expect(nombreZona(4, '')).toBe('Zona 4');

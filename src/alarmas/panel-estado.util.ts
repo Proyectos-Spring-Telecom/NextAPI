@@ -12,7 +12,7 @@ const SEP = '\x1f';
 
 /** Códigos que cambian el armado. */
 export const CODIGOS_ARMADO = ['OP', 'CL', 'NL'] as const;
-/** Alarmas (severidad 3) y lo que las termina: desarmado, restauración de pánico, alarma silenciada. */
+/** Alarmas (severidad 3) y lo que las termina: desarmado, restauración de pánico, alarma silenciada (y el cierre del incidente en la Consola). */
 export const CODIGOS_ALARMA = ['BA', 'PA', 'PH'] as const;
 const CODIGOS_FIN_ALARMA = ['OP', 'PR', 'BC'] as const;
 /** Una alarma que nadie desarmó deja de contar como «en alarma» después de esto. */
@@ -31,9 +31,18 @@ export function sqlArmadoPanel(colIdPanel: string): string {
             ORDER BY ea.RecibidoEn DESC LIMIT 1)`;
 }
 
-/** Subconsulta: último evento de alarma o de fin de alarma (código, hora, zona, detector). */
+/**
+ * Subconsulta: último evento de alarma o de fin de alarma (código, hora, zona, detector,
+ * tipo y si monitoreo ya la atendió). Atendida = algún incidente de este panel se cerró
+ * en la Consola después de ese evento (los botones de pánico no mandan restauración;
+ * 8/12/2026, Israel).
+ */
 export function sqlAlarmaPanel(colIdPanel: string): string {
-  return `(SELECT CONCAT_WS(CHAR(31), ea.CodigoSia, DATE_FORMAT(ea.RecibidoEn, '%Y-%m-%d %H:%i:%s'), IFNULL(ea.Zona, ''), IFNULL(ea.NombreDispositivo, ''), ea.TipoEvento)
+  return `(SELECT CONCAT_WS(CHAR(31), ea.CodigoSia, DATE_FORMAT(ea.RecibidoEn, '%Y-%m-%d %H:%i:%s'), IFNULL(ea.Zona, ''), IFNULL(ea.NombreDispositivo, ''), ea.TipoEvento,
+                    IF(EXISTS (SELECT 1 FROM Incidentes i JOIN EventoAlarma e2 ON e2.Id = i.IdEventoAlarma
+                                WHERE e2.IdPanel = ea.IdPanel
+                                  AND e2.RecibidoEn >= ea.RecibidoEn - INTERVAL ${ALARMA_VIGENTE_H} HOUR
+                                  AND i.FechaCierre IS NOT NULL AND i.FechaCierre >= ea.RecibidoEn), '1', '0'))
              FROM EventoAlarma ea
             WHERE ea.IdPanel = ${colIdPanel} AND ea.Estatus = 1
               AND ea.CodigoSia IN (${lista([...CODIGOS_ALARMA, ...CODIGOS_FIN_ALARMA])})
@@ -77,10 +86,11 @@ export function estadoPanel(armadoTxt: unknown, alarmaTxt: unknown, ahora: Date)
   const dArm = fecha(fechaArm);
   const armado = codArm ? (ARMADO_POR_CODIGO[codArm] ?? null) : null;
 
-  const [codAl, fechaAl, zonaAl, nombreAl, tipoAl] = typeof alarmaTxt === 'string' ? alarmaTxt.split(SEP) : [];
+  const [codAl, fechaAl, zonaAl, nombreAl, tipoAl, atendidaAl] = typeof alarmaTxt === 'string' ? alarmaTxt.split(SEP) : [];
   const dAl = fecha(fechaAl);
   const vigente = dAl != null && ahora.getTime() - dAl.getTime() <= ALARMA_VIGENTE_H * 3_600_000;
-  const enAlarma = !!codAl && (CODIGOS_ALARMA as readonly string[]).includes(codAl) && vigente;
+  const atendida = atendidaAl === '1';
+  const enAlarma = !!codAl && (CODIGOS_ALARMA as readonly string[]).includes(codAl) && vigente && !atendida;
   const zona = zonaAl != null && zonaAl !== '' && Number.isFinite(Number(zonaAl)) ? Number(zonaAl) : null;
 
   return {
