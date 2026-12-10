@@ -221,7 +221,7 @@ export function fmtEquipo(e: { monitoreo: MiembroEquipo[]; tecnicos: MiembroEqui
   const linea = (m: MiembroEquipo, conRol: boolean) =>
     `• ${h(m.nombre)}${conRol ? ` · ${h(m.rol)}` : ''} — último acceso ${m.ultimoAcceso ? fc(m.ultimoAcceso) : 'nunca'}`;
   return [
-    '👥 <b>Equipo operativo</b>',
+    '👥 <b>Personal operativo</b>',
     '',
     `<b>Monitoreo (${e.monitoreo.length}):</b>`,
     ...(e.monitoreo.length ? e.monitoreo.map((m) => linea(m, true)) : ['• Nadie con usuario activo']),

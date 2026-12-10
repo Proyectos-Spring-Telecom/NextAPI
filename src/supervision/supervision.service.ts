@@ -68,7 +68,7 @@ const COMANDOS: ReadonlyArray<readonly [string, string, string]> = [
   ['alertas', 'Alertas del turno y quién las atendió', '/alertas anterior'],
   ['incidente', 'Bitácora completa de un incidente', '/incidente 172'],
   ['operador', 'Atenciones y tiempo de respuesta de un operador', '/operador Crystal'],
-  ['equipo', 'Quiénes son los monitoristas y los técnicos', '/equipo'],
+  ['personal', 'Nombres del personal: monitoristas y técnicos de campo', '/personal'],
   ['servicios', 'Servicios de campo del turno, uno por uno', '/servicios'],
   ['tecnico', 'Servicios de un técnico (turno y 7 días)', '/tecnico Juan'],
   ['unidad', 'Alertas, incidentes y paros de una unidad', '/unidad 247'],
@@ -404,6 +404,7 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
         await this.telegram.enviar(fmtPreguntasAbiertas(this.preguntasGuardadas()));
         return;
       }
+      case 'personal':
       case 'equipo':
         await this.telegram.enviar(fmtEquipo(await this.consultas.equipo()));
         return;

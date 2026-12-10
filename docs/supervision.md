@@ -18,7 +18,7 @@ Sin argumento = turno en curso; agregar `anterior` = turno anterior completo.
 | `/alertas [anterior]` | Cada alerta del turno y cómo se atendió («Enterado» o incidente) |
 | `/incidente 172` | Bitácora completa del incidente |
 | `/operador Crystal` | Atenciones y respuesta promedio (turno y 24 h) |
-| `/equipo` | Monitoristas (jefe y monitoreo) y técnicos de campo activos, con su último acceso |
+| `/personal` (o `/equipo`) | Nombres del personal: monitoristas (jefe y monitoreo) y técnicos de campo activos, con su último acceso |
 | `/servicios [anterior]` | Órdenes de servicio del turno, una por una |
 | `/tecnico Juan [anterior]` | Servicios de un técnico (turno y 7 días) |
 | `/unidad 247 [anterior]` | Alertas, incidentes, paros y último reporte de una unidad |
