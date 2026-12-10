@@ -85,6 +85,11 @@ export class AlarmasGateway
     });
   }
 
+  /** Entra o sale del horario esperado (`fueraDeHorario` null = ya está bien). */
+  emitFueraDeHorario(idPanel: number, fueraDeHorario: unknown) {
+    this.safeEmit(idPanel, 'panel:fuera-horario', { idPanel: Number(idPanel), fueraDeHorario });
+  }
+
   emitEstado(idPanel: number, online: boolean) {
     this.safeEmit(idPanel, 'panel:estado', {
       idPanel: Number(idPanel),

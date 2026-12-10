@@ -88,7 +88,7 @@ Sin campos quitados; solo se agregan.
 | `armadoPorNombre` | Nombre del usuario del panel que armó o desarmó (`armadoPor`); `null` si no tiene nombre en Next |
 | `alarmaNombreZona` | Ya existía; ahora usa primero el nombre de Next, luego el del panel, luego «Zona N» |
 | `sinArmadoReciente` | `true` si el último armado o desarmado tiene más de 7 días (con o sin horario). La app muestra «Sin reporte de armado desde {armadoDesde}» junto al modo: puede que nadie arme o que el panel haya dejado de reportar aperturas y cierres |
-| `fueraDeHorario` | `{ tipo: 'no_armado' \| 'desarmado_temprano', desde }` o `null`. Ver §6. **Fase 2:** por ahora siempre `null` |
+| `fueraDeHorario` | `{ tipo: 'no_armado' \| 'desarmado_temprano', desde, horaArmado, horaDesarmado, toleranciaMin }` o `null` (sin horario o dentro de él). `desde` con el mismo formato que `armadoDesde`. Ver §6 |
 
 **Evento** (`GET /alarmas/eventos`, `/alarmas/eventos/:id`, `ultimoEvento` de `/alarmas/ultimos-eventos` y de `/monitoreo/list`, y el evento nuevo del socket `/alarmas`):
 
@@ -117,14 +117,19 @@ Sin campos quitados; solo se agregan.
 
 ## 6. Horario esperado y avisos
 
-Con horario configurado, cada minuto NextAPI revisa:
+Cada fila del horario es una **ventana**: empieza el día `dia` a `horaArmado` y termina a `horaDesarmado` (al día siguiente si es igual o menor; 21:00 → 07:00 cruza la medianoche) o, sin `horaDesarmado`, a la medianoche. Un día sin `horaArmado` no tiene ventana. Dentro de la ventana el panel debe estar armado (total o en casa):
 
-- **No armado:** pasada `horaArmado + toleranciaMin` el panel sigue desarmado → `fueraDeHorario = { tipo: 'no_armado' }`, evento sintético en el socket `/alarmas` y aviso al grupo de supervisión de Telegram. No abre incidente ni manda push al cliente.
-- **Desarmado temprano:** un desarmado antes de `horaDesarmado` → `fueraDeHorario = { tipo: 'desarmado_temprano' }` con el mismo aviso.
-- Se limpia con el siguiente armado (o al día siguiente).
-- Si el panel tiene `sinArmadoReciente`, no se avisa «no armado» (no se sabe si es que no arman o que el panel no reporta).
+- **Desarmado temprano:** el último desarmado cayó dentro de la ventana y la fila tiene `horaDesarmado` → `tipo: 'desarmado_temprano'`, `desde` = hora del desarmado. Avisa de inmediato (puede ser alguien entrando de noche).
+- **No armado:** sigue desarmado pasada `horaArmado + toleranciaMin` → `tipo: 'no_armado'`, `desde` = ese límite.
+- Se limpia al armar o al terminar la ventana.
+- Con `sinArmadoReciente` no se marca «no armado» (no se sabe si es que no arman o que el panel no reporta).
 
-Un horario que cruza la medianoche (`horaArmado` 21:00, `horaDesarmado` 07:00) se lee así: el desarmado de las 07:00 corresponde al día siguiente.
+`fueraDeHorario` se calcula al leer el panel (siempre al día). Además, cada minuto NextAPI revisa los paneles con horario y, cuando uno **entra o sale** de fuera de horario:
+
+- emite en el socket `/alarmas`, sala del panel, `panel:fuera-horario` → `{ idPanel, fueraDeHorario }` (`null` = ya está bien);
+- al **entrar**, avisa al grupo de supervisión de Telegram (lugar, cliente, hora, quién desarmó y el horario). No abre incidente ni manda push al cliente.
+
+No avisa a Telegram si el panel está sin conexión (su modo no está al día) ni repite al reiniciar NextAPI lo que empezó hace más de 30 min.
 
 ## 7. Decisiones (Israel, 10/12/2026)
 
@@ -135,4 +140,4 @@ Un horario que cruza la medianoche (`horaArmado` 21:00, `horaDesarmado` 07:00) s
 ## 8. Estado
 
 - **Fase 1 (hecha):** tablas, `configuracion`, edición, catálogos, `armadoPorNombre`, `nombreZona`, `usuarioNombre`, `sinArmadoReciente` y `panel` en el incidente.
-- **Fase 2:** evaluación del horario (`fueraDeHorario`, evento en el socket y aviso a Telegram).
+- **Fase 2 (hecha):** evaluación del horario (`fueraDeHorario`, `panel:fuera-horario` en el socket y aviso a Telegram).

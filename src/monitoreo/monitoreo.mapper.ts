@@ -356,7 +356,7 @@ function mapMonitoreoInmueble(row: Record<string, unknown>): MonitoreoInmuebleIt
     fechaHora: ultimoEventoAlarma?.recibidoEn ?? null,
     ultimoEventoAlarma,
     online: calcularOnline(row.ultimoHeartbeatPanel as string | Date | null | undefined, umbralOfflinePanelMs()),
-    ...estadoPanel(row.panelArmado, row.panelAlarma, nowMexicoCityAsUtcDate()),
+    ...estadoPanel(row.panelArmado, row.panelAlarma, nowMexicoCityAsUtcDate(), row.panelHorario),
   };
 }
 

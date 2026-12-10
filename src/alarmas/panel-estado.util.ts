@@ -1,5 +1,6 @@
 import { fechaParedComoDate } from 'src/utils/datetime-mexico.util';
 import { etiquetaTipoEvento } from './sia/sia-codes.map';
+import { evaluarHorario, parsearHorario } from './panel-horario.util';
 
 /**
  * Estado del panel derivado de sus eventos (sin columnas nuevas): armado,
@@ -84,8 +85,14 @@ export interface EstadoPanel {
    * puede estar viejo (nadie arma o el panel dejó de reportar aperturas y cierres).
    */
   sinArmadoReciente: boolean;
-  /** Fuera del horario esperado (PanelHorarios). Se calcula en la fase del horario; por ahora siempre null. */
-  fueraDeHorario: { tipo: 'no_armado' | 'desarmado_temprano'; desde: string } | null;
+  /** Fuera del horario esperado (PanelHorarios; panel-horario.util.ts). null sin horario o dentro de él. */
+  fueraDeHorario: {
+    tipo: 'no_armado' | 'desarmado_temprano';
+    desde: string;
+    horaArmado: string;
+    horaDesarmado: string | null;
+    toleranciaMin: number;
+  } | null;
   enAlarma: boolean;
   alarmaDesde: string | null;
   alarmaTipo: string | null;
@@ -100,7 +107,7 @@ export const SIN_ARMADO_RECIENTE_DIAS = 7;
 const ARMADO_POR_CODIGO: Record<string, EstadoArmado> = { CL: 'total', NL: 'casa', OP: 'desarmado' };
 
 /** Arma el estado a partir de las dos subconsultas (texto separado por CHAR(31)). */
-export function estadoPanel(armadoTxt: unknown, alarmaTxt: unknown, ahora: Date): EstadoPanel {
+export function estadoPanel(armadoTxt: unknown, alarmaTxt: unknown, ahora: Date, horarioTxt?: unknown): EstadoPanel {
   const [codArm, fechaArm, usuarioArm, nombreUsuarioArm] = typeof armadoTxt === 'string' ? armadoTxt.split(SEP) : [];
   const dArm = fecha(fechaArm);
   const armado = codArm ? (ARMADO_POR_CODIGO[codArm] ?? null) : null;
@@ -112,13 +119,16 @@ export function estadoPanel(armadoTxt: unknown, alarmaTxt: unknown, ahora: Date)
   const enAlarma = !!codAl && (CODIGOS_ALARMA as readonly string[]).includes(codAl) && vigente && !atendida;
   const zona = zonaAl != null && zonaAl !== '' && Number.isFinite(Number(zonaAl)) ? Number(zonaAl) : null;
 
+  const sinArmadoReciente = armado != null && dArm != null && ahora.getTime() - dArm.getTime() > SIN_ARMADO_RECIENTE_DIAS * 86_400_000;
+  const fuera = evaluarHorario(parsearHorario(horarioTxt), armado, dArm, ahora, sinArmadoReciente);
+
   return {
     armado,
     armadoDesde: armado && dArm ? dArm.toISOString() : null,
     armadoPor: armado && usuarioArm != null && usuarioArm !== '' && Number.isFinite(Number(usuarioArm)) ? Number(usuarioArm) : null,
     armadoPorNombre: armado && nombreUsuarioArm ? nombreUsuarioArm : null,
-    sinArmadoReciente: armado != null && dArm != null && ahora.getTime() - dArm.getTime() > SIN_ARMADO_RECIENTE_DIAS * 86_400_000,
-    fueraDeHorario: null,
+    sinArmadoReciente,
+    fueraDeHorario: fuera ? { ...fuera, desde: fuera.desde.toISOString() } : null,
     enAlarma,
     alarmaDesde: enAlarma && dAl ? dAl.toISOString() : null,
     alarmaTipo: enAlarma ? (tipoAl ?? null) : null,

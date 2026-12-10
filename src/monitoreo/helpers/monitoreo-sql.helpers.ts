@@ -1,3 +1,4 @@
+import { sqlHorarioPanel } from 'src/alarmas/panel-horario.util';
 import { sqlAlarmaPanel, sqlArmadoPanel } from 'src/alarmas/panel-estado.util';
 import { SelectQueryBuilder } from 'typeorm';
 import { Instalaciones } from 'src/entities/Instalaciones';
@@ -164,4 +165,5 @@ export function applyMonitoreoListSelect(
   // Paneles (inmuebles): armado y alarma derivados de EventoAlarma (solo se evalúan para inmuebles).
   qb.addSelect(`CASE WHEN p.idTipoProducto = 3 THEN ${sqlArmadoPanel('d.Id')} END`, 'panelArmado');
   qb.addSelect(`CASE WHEN p.idTipoProducto = 3 THEN ${sqlAlarmaPanel('d.Id')} END`, 'panelAlarma');
+  qb.addSelect(`CASE WHEN p.idTipoProducto = 3 THEN ${sqlHorarioPanel('d.Id')} END`, 'panelHorario');
 }

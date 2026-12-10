@@ -32,7 +32,22 @@ export interface IncidenteClienteEvento {
   descripcion: string | null;
 }
 
-export function emitirSupervision(evento: 'paro' | 'paro-avance' | 'incidente-cliente', datos: unknown): void {
+/** Panel fuera de su horario esperado (docs/paneles-gestion.md §6). Horas de pared. */
+export interface PanelHorarioEvento {
+  idPanel: number;
+  tipo: 'no_armado' | 'desarmado_temprano';
+  /** «HH:mm» del desarmado o del límite para armar. */
+  hora: string;
+  horaArmado: string;
+  horaDesarmado: string | null;
+  toleranciaMin: number;
+  inmueble: string | null;
+  cliente: string | null;
+  armadoPor: number | null;
+  armadoPorNombre: string | null;
+}
+
+export function emitirSupervision(evento: 'paro' | 'paro-avance' | 'incidente-cliente' | 'panel-horario', datos: unknown): void {
   try {
     busSupervision.emit(evento, datos);
   } catch {

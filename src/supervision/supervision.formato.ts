@@ -1,4 +1,5 @@
 import { duracion, escaparHtml as h } from './supervision.reglas';
+import type { PanelHorarioEvento } from './supervision.bus';
 import type {
   AlertaEpisodio,
   IncidenteDetalle,
@@ -260,4 +261,15 @@ export function fmtPreguntasAbiertas(guardadas: number): string {
     '<b>Ayúdanos a prepararlo:</b> escribe las preguntas que harías como <code>/preguntas tu pregunta</code> y quedan guardadas para enseñarle al agente.',
     `Preguntas guardadas: ${guardadas}.`,
   ].join('\n');
+}
+
+/** Aviso de panel fuera de su horario esperado. */
+export function fmtPanelHorario(e: PanelHorarioEvento): string {
+  const lugar = h(e.inmueble ?? `Panel ${e.idPanel}`) + (e.cliente ? ` · ${h(e.cliente)}` : '');
+  const ventana = `Horario: armado de ${e.horaArmado}${e.horaDesarmado ? ` a ${e.horaDesarmado}` : ''}`;
+  if (e.tipo === 'desarmado_temprano') {
+    const quien = e.armadoPorNombre ? `${h(e.armadoPorNombre)} (código ${e.armadoPor})` : e.armadoPor != null ? `código ${e.armadoPor} (sin nombre en Next)` : 'código desconocido';
+    return `🔓 <b>Panel desarmado fuera de horario</b> · ${lugar}\nDesarmado a las ${e.hora} por ${quien}.\n${ventana}.`;
+  }
+  return `🔔 <b>Panel sin armar a tiempo</b> · ${lugar}\nDebía quedar armado a las ${e.horaArmado} (tolerancia ${e.toleranciaMin} min) y sigue desarmado.\n${ventana}.`;
 }

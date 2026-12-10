@@ -15,6 +15,7 @@ import { AlarmasIngestService } from './alarmas-ingest.service';
 import { AlarmasService } from './alarmas.service';
 import { GatewayHmacGuard } from './gateway/gateway-hmac.guard';
 import { PanelOnlineScheduler } from './panel-online.scheduler';
+import { PanelHorarioScheduler } from './panel-horario.scheduler';
 import { TelemetriaHuerfanosModule } from 'src/telemetria-huerfanos/telemetria-huerfanos.module';
 import { PanelGestionController } from './gestion/panel-gestion.controller';
 import { PanelGestionDatosModule } from './gestion/panel-gestion.datos.module';
@@ -41,6 +42,7 @@ import { PanelGestionDatosModule } from './gestion/panel-gestion.datos.module';
     AlarmasGateway,
     GatewayHmacGuard,
     PanelOnlineScheduler,
+    PanelHorarioScheduler,
   ],
   exports: [AlarmasIngestService],
 })

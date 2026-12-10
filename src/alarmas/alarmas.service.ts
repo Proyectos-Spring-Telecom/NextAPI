@@ -28,8 +28,9 @@ import {
 } from './alarmas-mapper';
 import { CODIGOS_OCULTOS_CLIENTE, estadoPanel, sqlAlarmaPanel, sqlArmadoPanel } from './panel-estado.util';
 import { nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
+import { sqlHorarioPanel } from './panel-horario.util';
 
-const SQL_PANELES_BASE = `
+export const SQL_PANELES_BASE = `
 SELECT p.IdDispositivo, p.CuentaSia, p.Nombre, d.IdCliente, p.UltimoHeartbeat, p.Estatus,
        c.Id AS ClienteId, c.Nombre AS ClienteNombre,
        c.ApellidoPaterno AS ClienteApellidoPaterno,
@@ -38,7 +39,8 @@ SELECT p.IdDispositivo, p.CuentaSia, p.Nombre, d.IdCliente, p.UltimoHeartbeat, p
        i.NombreRepresentante, i.TelefonoRepresentante, i.CorreoRepresentante,
        i.Lat, i.Lng,
        ${sqlArmadoPanel('p.IdDispositivo')} AS EstadoArmado,
-       ${sqlAlarmaPanel('p.IdDispositivo')} AS EstadoAlarma
+       ${sqlAlarmaPanel('p.IdDispositivo')} AS EstadoAlarma,
+       ${sqlHorarioPanel('p.IdDispositivo')} AS Horario
   FROM PanelAlarma p
   -- El cliente es el del equipo (la configuración no tiene cliente; NULL = almacén).
   JOIN Dispositivos d ON d.Id = p.IdDispositivo
@@ -355,7 +357,7 @@ export class AlarmasService {
       idInmueble: num(row.IdProducto),
       ultimoHeartbeat: toIso(row.UltimoHeartbeat),
       online: calcularOnline(row.UltimoHeartbeat, threshold),
-      ...estadoPanel(row.EstadoArmado, row.EstadoAlarma, nowMexicoCityAsUtcDate()),
+      ...estadoPanel(row.EstadoArmado, row.EstadoAlarma, nowMexicoCityAsUtcDate(), row.Horario),
       estatus: Number(row.Estatus),
       cliente: {
         id: num(row.ClienteId),

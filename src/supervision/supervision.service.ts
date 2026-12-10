@@ -17,6 +17,7 @@ import {
   fmtOperador,
   fmtParos,
   fmtPreguntasAbiertas,
+  fmtPanelHorario,
   fmtResumen,
   fmtServicios,
   fmtSinReporte,
@@ -33,6 +34,7 @@ import { SupervisionEstadoStore } from './supervision-estado.store';
 import {
   busSupervision,
   type IncidenteClienteEvento,
+  type PanelHorarioEvento,
   type ParoAvanceEvento,
   type ParoEnviadoEvento,
 } from './supervision.bus';
@@ -127,6 +129,7 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
     busSupervision.on('paro', (e: ParoEnviadoEvento) => void this.alParo(e));
     busSupervision.on('paro-avance', (e: ParoAvanceEvento) => void this.alAvanceParo(e));
     busSupervision.on('incidente-cliente', (e: IncidenteClienteEvento) => void this.alIncidenteCliente(e));
+    busSupervision.on('panel-horario', (e: PanelHorarioEvento) => void this.alPanelHorario(e));
     void this.registrarMenu();
     this.corriendo = true;
     this.timer = setInterval(() => void this.tick(), TICK_MS);
@@ -235,6 +238,15 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
           (f.estado != null ? `${h(ETIQUETAS_ESTADO_POSICION[Number(f.estado)] ?? 'Alerta')} · ` : '') +
           `desde ${fechaCorta(f.inicio)}`,
       );
+    }
+  }
+
+  /** Panel fuera de su horario esperado: solo aviso, no abre incidente (docs/paneles-gestion.md §6). */
+  async alPanelHorario(e: PanelHorarioEvento): Promise<void> {
+    try {
+      await this.telegram.enviar(fmtPanelHorario(e));
+    } catch (err) {
+      this.logger.warn(`aviso de horario de panel: ${(err as Error)?.message}`);
     }
   }
 
