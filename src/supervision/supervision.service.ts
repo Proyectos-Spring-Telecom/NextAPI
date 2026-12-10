@@ -90,6 +90,7 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private corriendo = false;
   private enTick = false;
+  private menuRegistrado = false;
   private telegram!: TelegramClient;
   private estado!: SupervisionEstadoStore;
   private pendientes: Pendiente[] = [];
@@ -126,7 +127,7 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
     busSupervision.on('paro', (e: ParoEnviadoEvento) => void this.alParo(e));
     busSupervision.on('paro-avance', (e: ParoAvanceEvento) => void this.alAvanceParo(e));
     busSupervision.on('incidente-cliente', (e: IncidenteClienteEvento) => void this.alIncidenteCliente(e));
-    void this.telegram.registrarComandos(COMANDOS.map(([command, description]) => ({ command, description })));
+    void this.registrarMenu();
     this.corriendo = true;
     this.timer = setInterval(() => void this.tick(), TICK_MS);
     this.timer.unref();
@@ -145,6 +146,7 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
     if (this.enTick) return;
     this.enTick = true;
     try {
+      if (!this.menuRegistrado) await this.registrarMenu();
       await this.revisarAlertas(ahora).catch((e) => this.logger.warn(`alertas: ${(e as Error)?.message}`));
       await this.revisarIncidentesViejos(ahora).catch((e) => this.logger.warn(`incidentes: ${(e as Error)?.message}`));
       const turno = turnoPorResumir(ahora, this.estado.ultimoFinTurno);
@@ -463,6 +465,11 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
       '• Incidentes abiertos por un cliente y los que llevan más de 24 h',
       '• Cierre de turno a las 07:30 y a las 19:30',
     ].join('\n');
+  }
+
+  /** Menú de «/» del grupo; si Telegram no responde al arrancar, se reintenta en cada tick. */
+  private async registrarMenu(): Promise<void> {
+    this.menuRegistrado = await this.telegram.registrarComandos(COMANDOS.map(([command, description]) => ({ command, description })));
   }
 
   private rutaPreguntas(): string {
