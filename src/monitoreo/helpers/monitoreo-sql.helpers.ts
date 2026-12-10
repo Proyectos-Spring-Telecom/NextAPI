@@ -152,6 +152,15 @@ export function applyMonitoreoListSelect(
     'uea.recibidoEn AS ueaRecibidoEn',
     'uea.esRestauracion AS ueaEsRestauracion',
   ]);
+  // Nombres que les pusieron en Next a la zona y al código de usuario (docs/paneles-gestion.md).
+  qb.addSelect(
+    '(SELECT pz.Nombre FROM PanelZonas pz WHERE pz.IdPanel = uea.IdPanel AND pz.Zona = uea.Zona AND pz.Estatus = 1)',
+    'ueaZonaNombreNext',
+  );
+  qb.addSelect(
+    '(SELECT pu.Nombre FROM PanelUsuariosCodigo pu WHERE pu.IdPanel = uea.IdPanel AND pu.Codigo = uea.CodigoUsuario AND pu.Estatus = 1)',
+    'ueaUsuarioNombre',
+  );
   // Paneles (inmuebles): armado y alarma derivados de EventoAlarma (solo se evalúan para inmuebles).
   qb.addSelect(`CASE WHEN p.idTipoProducto = 3 THEN ${sqlArmadoPanel('d.Id')} END`, 'panelArmado');
   qb.addSelect(`CASE WHEN p.idTipoProducto = 3 THEN ${sqlAlarmaPanel('d.Id')} END`, 'panelAlarma');

@@ -64,4 +64,16 @@ describe('push de paneles', () => {
     }
     expect(etiquetaTipoEvento('fallo_corriente')).toBe('Corte de energía');
   });
+
+  it('nombres de Next: usuario que armó y zona en alarma', () => {
+    const e = estadoPanel(`OP${S}2026-12-06 08:15:00${S}622${S}Juan Pérez`, `PA${S}2026-12-06 11:50:00${S}2${S}Boton_A${S}panico${S}0${S}Recepción`, ahora);
+    expect(e).toMatchObject({ armadoPor: 622, armadoPorNombre: 'Juan Pérez', alarmaNombreZona: 'Recepción' });
+    expect(estadoPanel(`OP${S}2026-12-06 08:15:00${S}622${S}`, null, ahora).armadoPorNombre).toBeNull();
+  });
+
+  it('sinArmadoReciente: el último armado o desarmado tiene más de 7 días', () => {
+    expect(estadoPanel(`NL${S}2026-08-29 00:57:39${S}502`, null, ahora).sinArmadoReciente).toBe(true);
+    expect(estadoPanel(`NL${S}2026-12-01 08:00:00${S}502`, null, ahora).sinArmadoReciente).toBe(false);
+    expect(estadoPanel(null, null, ahora).sinArmadoReciente).toBe(false);
+  });
 });

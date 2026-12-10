@@ -13,6 +13,7 @@ import { Posiciones } from 'src/entities/Posiciones';
 import { SeguimientoIncidentes } from 'src/entities/SeguimientoIncidentes';
 import { IncidentesController } from './incidentes.controller';
 import { IncidentesService } from './incidentes.service';
+import { PanelGestionDatosModule } from 'src/alarmas/gestion/panel-gestion.datos.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { IncidentesService } from './incidentes.service';
     MailModule,
     TenantFilterModule,
     MonitoreoModule,
+    PanelGestionDatosModule,
   ],
   controllers: [IncidentesController],
   providers: [IncidentesService],

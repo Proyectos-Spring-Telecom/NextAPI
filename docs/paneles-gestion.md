@@ -81,23 +81,23 @@ Todas responden el objeto editado (200) o `204` al borrar. Errores: `400` valida
 
 Sin campos quitados; solo se agregan.
 
-**Panel** (`GET /alarmas/paneles`, `/alarmas/paneles/:id`, ítem de inmueble de `/monitoreo/list`, socket `/alarmas`):
+**Panel** (`GET /alarmas/paneles`, `/alarmas/paneles/:id` y el ítem de inmueble de `/monitoreo/list`):
 
 | Campo nuevo | Qué es |
 |---|---|
 | `armadoPorNombre` | Nombre del usuario del panel que armó o desarmó (`armadoPor`); `null` si no tiene nombre en Next |
 | `alarmaNombreZona` | Ya existía; ahora usa primero el nombre de Next, luego el del panel, luego «Zona N» |
-| `sinArmadoReciente` | `true` si tiene horario y no ha reportado ningún armado ni desarmado en 7 días. La app muestra «Sin reporte de armado desde …» junto al modo |
-| `fueraDeHorario` | `{ tipo: 'no_armado' \| 'desarmado_temprano', desde }` o `null`. Ver §6 |
+| `sinArmadoReciente` | `true` si el último armado o desarmado tiene más de 7 días (con o sin horario). La app muestra «Sin reporte de armado desde {armadoDesde}» junto al modo: puede que nadie arme o que el panel haya dejado de reportar aperturas y cierres |
+| `fueraDeHorario` | `{ tipo: 'no_armado' \| 'desarmado_temprano', desde }` o `null`. Ver §6. **Fase 2:** por ahora siempre `null` |
 
-**Evento** (`GET /alarmas/eventos`, `/alarmas/eventos/:id`, `ultimoEvento`, socket):
+**Evento** (`GET /alarmas/eventos`, `/alarmas/eventos/:id`, `ultimoEvento` de `/alarmas/ultimos-eventos` y de `/monitoreo/list`, y el evento nuevo del socket `/alarmas`):
 
 | Campo nuevo | Qué es |
 |---|---|
 | `nombreZona` | Mismo orden: Next, panel, «Zona N» |
 | `usuarioNombre` | Nombre del código de usuario, o `null` |
 
-**Consola (incidente de panel):** el detalle del incidente trae `panel.contactos` y `panel.procedimiento` (el del tipo de la alarma o, si no hay, el `general`), para que monitoreo los tenga a la vista al atender.
+**Consola (incidente de panel):** `GET /incidentes/:id` (roles 1–5) trae `panel: { idPanel, contactos, procedimiento }` (el del tipo de la alarma o, si no hay, el `general`), para que monitoreo los tenga a la vista al atender.
 
 ## 5. Catálogos
 
@@ -126,8 +126,13 @@ Con horario configurado, cada minuto NextAPI revisa:
 
 Un horario que cruza la medianoche (`horaArmado` 21:00, `horaDesarmado` 07:00) se lee así: el desarmado de las 07:00 corresponde al día siguiente.
 
-## 7. Pendientes de decidir
+## 7. Decisiones (Israel, 10/12/2026)
 
-1. Que el cliente (6) edite zonas, usuarios, contactos y horario de su panel, o solo Spring.
-2. Palabra clave de verificación por contacto (la que monitoreo pide por teléfono): no está en este contrato; si se agrega, solo la verían los roles 1–5.
-3. Si «no armado» debe abrir incidente en la Consola en lugar de solo avisar.
+1. El cliente (6) edita zonas, usuarios, contactos y horario de su propio panel; los procedimientos solo Spring (1–4).
+2. Sin palabra clave de verificación por contacto.
+3. «No armado» y «desarmado temprano» solo avisan (socket y Telegram); no abren incidente.
+
+## 8. Estado
+
+- **Fase 1 (hecha):** tablas, `configuracion`, edición, catálogos, `armadoPorNombre`, `nombreZona`, `usuarioNombre`, `sinArmadoReciente` y `panel` en el incidente.
+- **Fase 2:** evaluación del horario (`fueraDeHorario`, evento en el socket y aviso a Telegram).

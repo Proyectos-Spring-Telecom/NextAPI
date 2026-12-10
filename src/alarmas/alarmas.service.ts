@@ -55,6 +55,8 @@ SELECT p.IdDispositivo, p.CuentaSia, p.Nombre, d.IdCliente, p.UltimoHeartbeat, p
 const SQL_EVENTO_JOINS = `
 SELECT e.Id, e.IdPanel, e.IdCliente, e.CodigoSia, e.TipoEvento, e.EsRestauracion,
        e.Zona, e.CodigoUsuario, e.NombreDispositivo, e.Severidad, e.RecibidoEn,
+       (SELECT pz.Nombre FROM PanelZonas pz WHERE pz.IdPanel = e.IdPanel AND pz.Zona = e.Zona AND pz.Estatus = 1) AS ZonaNombreNext,
+       (SELECT pu.Nombre FROM PanelUsuariosCodigo pu WHERE pu.IdPanel = e.IdPanel AND pu.Codigo = e.CodigoUsuario AND pu.Estatus = 1) AS UsuarioNombre,
        p.IdDispositivo AS PanelId, p.CuentaSia, p.Nombre AS PanelNombre,
        i.IdProducto, i.Inmueble, i.Lat, i.Lng
   FROM EventoAlarma e
@@ -154,7 +156,10 @@ export class AlarmasService {
     if (ids.length > 0) {
       const placeholders = ids.map(() => '?').join(', ');
       const ultimos = await this.dataSource.query(
-        `SELECT * FROM UltimoEventoAlarma WHERE IdPanel IN (${placeholders})`,
+        `SELECT u.*,
+                (SELECT pz.Nombre FROM PanelZonas pz WHERE pz.IdPanel = u.IdPanel AND pz.Zona = u.Zona AND pz.Estatus = 1) AS ZonaNombreNext,
+                (SELECT pu.Nombre FROM PanelUsuariosCodigo pu WHERE pu.IdPanel = u.IdPanel AND pu.Codigo = u.CodigoUsuario AND pu.Estatus = 1) AS UsuarioNombre
+           FROM UltimoEventoAlarma u WHERE u.IdPanel IN (${placeholders})`,
         ids,
       );
       for (const u of ultimos as any[]) {

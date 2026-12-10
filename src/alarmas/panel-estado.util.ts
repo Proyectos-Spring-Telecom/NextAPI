@@ -23,9 +23,10 @@ export const CODIGOS_OCULTOS_CLIENTE = ['RP', 'RR', 'TX', 'RX', 'LB'] as const;
 
 const lista = (c: readonly string[]) => c.map((x) => `'${x}'`).join(',');
 
-/** Subconsulta: último evento de armado (código, hora de pared, código de usuario). */
+/** Subconsulta: último evento de armado (código, hora de pared, código de usuario y su nombre en Next). */
 export function sqlArmadoPanel(colIdPanel: string): string {
-  return `(SELECT CONCAT_WS(CHAR(31), ea.CodigoSia, DATE_FORMAT(ea.RecibidoEn, '%Y-%m-%d %H:%i:%s'), IFNULL(ea.CodigoUsuario, ''))
+  return `(SELECT CONCAT_WS(CHAR(31), ea.CodigoSia, DATE_FORMAT(ea.RecibidoEn, '%Y-%m-%d %H:%i:%s'), IFNULL(ea.CodigoUsuario, ''),
+                    IFNULL((SELECT pu.Nombre FROM PanelUsuariosCodigo pu WHERE pu.IdPanel = ea.IdPanel AND pu.Codigo = ea.CodigoUsuario AND pu.Estatus = 1), ''))
              FROM EventoAlarma ea
             WHERE ea.IdPanel = ${colIdPanel} AND ea.Estatus = 1 AND ea.CodigoSia IN (${lista(CODIGOS_ARMADO)})
             ORDER BY ea.RecibidoEn DESC LIMIT 1)`;
@@ -42,15 +43,21 @@ export function sqlAlarmaPanel(colIdPanel: string): string {
                     IF(EXISTS (SELECT 1 FROM Incidentes i JOIN EventoAlarma e2 ON e2.Id = i.IdEventoAlarma
                                 WHERE e2.IdPanel = ea.IdPanel
                                   AND e2.RecibidoEn >= ea.RecibidoEn - INTERVAL ${ALARMA_VIGENTE_H} HOUR
-                                  AND i.FechaCierre IS NOT NULL AND i.FechaCierre >= ea.RecibidoEn), '1', '0'))
+                                  AND i.FechaCierre IS NOT NULL AND i.FechaCierre >= ea.RecibidoEn), '1', '0'),
+                    IFNULL((SELECT pz.Nombre FROM PanelZonas pz WHERE pz.IdPanel = ea.IdPanel AND pz.Zona = ea.Zona AND pz.Estatus = 1), ''))
              FROM EventoAlarma ea
             WHERE ea.IdPanel = ${colIdPanel} AND ea.Estatus = 1
               AND ea.CodigoSia IN (${lista([...CODIGOS_ALARMA, ...CODIGOS_FIN_ALARMA])})
             ORDER BY ea.RecibidoEn DESC LIMIT 1)`;
 }
 
-/** Nombre de la zona: el que manda el panel (nombre del detector) o «Zona N». */
-export function nombreZona(zona: unknown, nombreDispositivo: unknown): string | null {
+/**
+ * Nombre de la zona: el que le pusieron en Next (PanelZonas), el que manda el
+ * panel (nombre del detector) o «Zona N».
+ */
+export function nombreZona(zona: unknown, nombreDispositivo: unknown, nombreNext?: unknown): string | null {
+  const next = typeof nombreNext === 'string' ? nombreNext.trim() : '';
+  if (next) return next;
   const nombre = typeof nombreDispositivo === 'string' ? nombreDispositivo.trim() : '';
   if (nombre) return nombre;
   const z = zona == null || zona === '' ? NaN : Number(zona);
@@ -70,6 +77,15 @@ export interface EstadoPanel {
   armadoDesde: string | null;
   /** Código de usuario del teclado o la app del panel que armó o desarmó. */
   armadoPor: number | null;
+  /** Nombre de ese código en Next (PanelUsuariosCodigo); null si no lo tiene. */
+  armadoPorNombre: string | null;
+  /**
+   * El último armado o desarmado tiene más de SIN_ARMADO_RECIENTE_DIAS: el modo
+   * puede estar viejo (nadie arma o el panel dejó de reportar aperturas y cierres).
+   */
+  sinArmadoReciente: boolean;
+  /** Fuera del horario esperado (PanelHorarios). Se calcula en la fase del horario; por ahora siempre null. */
+  fueraDeHorario: { tipo: 'no_armado' | 'desarmado_temprano'; desde: string } | null;
   enAlarma: boolean;
   alarmaDesde: string | null;
   alarmaTipo: string | null;
@@ -78,15 +94,18 @@ export interface EstadoPanel {
   alarmaNombreZona: string | null;
 }
 
+/** Días sin armado ni desarmado para marcar `sinArmadoReciente`. */
+export const SIN_ARMADO_RECIENTE_DIAS = 7;
+
 const ARMADO_POR_CODIGO: Record<string, EstadoArmado> = { CL: 'total', NL: 'casa', OP: 'desarmado' };
 
 /** Arma el estado a partir de las dos subconsultas (texto separado por CHAR(31)). */
 export function estadoPanel(armadoTxt: unknown, alarmaTxt: unknown, ahora: Date): EstadoPanel {
-  const [codArm, fechaArm, usuarioArm] = typeof armadoTxt === 'string' ? armadoTxt.split(SEP) : [];
+  const [codArm, fechaArm, usuarioArm, nombreUsuarioArm] = typeof armadoTxt === 'string' ? armadoTxt.split(SEP) : [];
   const dArm = fecha(fechaArm);
   const armado = codArm ? (ARMADO_POR_CODIGO[codArm] ?? null) : null;
 
-  const [codAl, fechaAl, zonaAl, nombreAl, tipoAl, atendidaAl] = typeof alarmaTxt === 'string' ? alarmaTxt.split(SEP) : [];
+  const [codAl, fechaAl, zonaAl, nombreAl, tipoAl, atendidaAl, nombreNextAl] = typeof alarmaTxt === 'string' ? alarmaTxt.split(SEP) : [];
   const dAl = fecha(fechaAl);
   const vigente = dAl != null && ahora.getTime() - dAl.getTime() <= ALARMA_VIGENTE_H * 3_600_000;
   const atendida = atendidaAl === '1';
@@ -97,12 +116,15 @@ export function estadoPanel(armadoTxt: unknown, alarmaTxt: unknown, ahora: Date)
     armado,
     armadoDesde: armado && dArm ? dArm.toISOString() : null,
     armadoPor: armado && usuarioArm != null && usuarioArm !== '' && Number.isFinite(Number(usuarioArm)) ? Number(usuarioArm) : null,
+    armadoPorNombre: armado && nombreUsuarioArm ? nombreUsuarioArm : null,
+    sinArmadoReciente: armado != null && dArm != null && ahora.getTime() - dArm.getTime() > SIN_ARMADO_RECIENTE_DIAS * 86_400_000,
+    fueraDeHorario: null,
     enAlarma,
     alarmaDesde: enAlarma && dAl ? dAl.toISOString() : null,
     alarmaTipo: enAlarma ? (tipoAl ?? null) : null,
     alarmaTipoEtiqueta: enAlarma ? etiquetaTipoEvento(tipoAl) : null,
     alarmaZona: enAlarma ? zona : null,
-    alarmaNombreZona: enAlarma ? nombreZona(zona, nombreAl) : null,
+    alarmaNombreZona: enAlarma ? nombreZona(zona, nombreAl, nombreNextAl) : null,
   };
 }
 

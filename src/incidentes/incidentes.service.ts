@@ -1,3 +1,4 @@
+import { PanelGestionDatos } from 'src/alarmas/gestion/panel-gestion.datos';
 import { emitirSupervision } from 'src/supervision/supervision.bus';
 import {
   BadRequestException,
@@ -139,6 +140,7 @@ export class IncidentesService {
     private readonly tramos: TramosInstalacionService,
     private readonly mailService: MailService,
     @Optional() private readonly monitoreoGateway?: MonitoreoGateway,
+    @Optional() private readonly panelGestion?: PanelGestionDatos,
   ) {}
 
   /**
@@ -945,7 +947,7 @@ export class IncidentesService {
     idClienteToken: number,
     rol: number,
     idUsuario: number,
-  ): Promise<{ data: ReturnType<typeof mapIncidentePlano> }> {
+  ): Promise<{ data: ReturnType<typeof mapIncidentePlano> & { panel?: unknown } }> {
     const entity = await this.findVisibleOrFail(
       id,
       idClienteToken,
@@ -954,6 +956,12 @@ export class IncidentesService {
       true,
     );
     const [data] = await this.mapConUnidad([entity], true);
+    // Incidente de panel: contactos y procedimiento para monitoreo (roles 1–5; docs/paneles-gestion.md §4).
+    const idEvento = data.idEventoAlarmaOrigen ?? data.idEventoAlarma;
+    if (idEvento != null && Number(rol) >= 1 && Number(rol) <= 5 && this.panelGestion) {
+      const panel = await this.panelGestion.paraIncidente(Number(idEvento)).catch(() => null);
+      if (panel) return { data: { ...data, panel } };
+    }
     return { data };
   }
 

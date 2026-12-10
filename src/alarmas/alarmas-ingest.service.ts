@@ -1,3 +1,4 @@
+import { PanelGestionDatos } from './gestion/panel-gestion.datos';
 import {
   BadRequestException,
   Injectable,
@@ -58,6 +59,7 @@ export class AlarmasIngestService {
     private readonly huerfanos: TelemetriaHuerfanosService,
     private readonly incidentesAuto: IncidentesAutoService,
     @Optional() private readonly notificaciones?: NotificacionesAppService,
+    @Optional() private readonly gestion?: PanelGestionDatos,
   ) {}
 
   async ingestEvento(
@@ -163,6 +165,10 @@ export class AlarmasIngestService {
       }
 
       const inmueble = await this.cargarInmuebleActivo(idPanel, idCliente);
+      // Nombres que le pusieron en Next a la zona y al código de usuario (docs/paneles-gestion.md).
+      const nombres = (await this.gestion
+        ?.nombres(idPanel, saved.zona ?? null, saved.codigoUsuario ?? null)
+        .catch(() => null)) ?? { zona: null, usuario: null };
       this.gateway.emitEventoNuevo(
         idPanel,
         mapEventoItem({
@@ -184,6 +190,8 @@ export class AlarmasIngestService {
           Inmueble: inmueble?.Inmueble ?? null,
           Lat: inmueble?.Lat ?? null,
           Lng: inmueble?.Lng ?? null,
+          ZonaNombreNext: nombres.zona,
+          UsuarioNombre: nombres.usuario,
         }),
       );
       void this.monitoreoGateway.notificarDispositivo(idPanel);
@@ -201,7 +209,7 @@ export class AlarmasIngestService {
             tipoEvento: saved.tipoEvento,
             etiqueta: etiquetaTipoEvento(saved.tipoEvento),
             zona: saved.zona ?? null,
-            nombreZona: nombreZona(saved.zona, saved.nombreDispositivo),
+            nombreZona: nombreZona(saved.zona, saved.nombreDispositivo, nombres.zona),
             severidad: Number(saved.severidad),
             inmueble: inmueble.Inmueble ?? null,
           },

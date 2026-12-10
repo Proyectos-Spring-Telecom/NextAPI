@@ -1,3 +1,4 @@
+import { nombreZona } from './panel-estado.util';
 import { nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
 import { etiquetaTipoEvento } from './sia/sia-codes.map';
 
@@ -123,6 +124,9 @@ export function mapEventoItem(row: {
   Inmueble?: string | null;
   Lat?: number | null;
   Lng?: number | null;
+  /** Nombres en Next (PanelZonas, PanelUsuariosCodigo). */
+  ZonaNombreNext?: string | null;
+  UsuarioNombre?: string | null;
 }) {
   const idPanel = num(row.IdPanel);
   return {
@@ -133,7 +137,9 @@ export function mapEventoItem(row: {
     tipoEvento: row.TipoEvento,
     tipoEventoEtiqueta: etiquetaTipoEvento(row.TipoEvento),
     zona: row.Zona ?? null,
+    nombreZona: nombreZona(row.Zona, row.NombreDispositivo, row.ZonaNombreNext),
     codigoUsuario: row.CodigoUsuario ?? null,
+    usuarioNombre: row.UsuarioNombre ?? null,
     nombreDispositivo: row.NombreDispositivo ?? null,
     severidad: Number(row.Severidad),
     recibidoEn: toIso(row.RecibidoEn),
@@ -160,6 +166,8 @@ export function mapUltimoEvento(row: {
   Severidad: number;
   RecibidoEn: Date | string;
   EsRestauracion: number;
+  ZonaNombreNext?: string | null;
+  UsuarioNombre?: string | null;
 } | null) {
   if (!row) {
     return null;
@@ -170,7 +178,9 @@ export function mapUltimoEvento(row: {
     tipoEvento: row.TipoEvento,
     tipoEventoEtiqueta: etiquetaTipoEvento(row.TipoEvento),
     zona: row.Zona ?? null,
+    nombreZona: nombreZona(row.Zona, row.NombreDispositivo, row.ZonaNombreNext),
     codigoUsuario: row.CodigoUsuario ?? null,
+    usuarioNombre: row.UsuarioNombre ?? null,
     nombreDispositivo: row.NombreDispositivo ?? null,
     severidad: Number(row.Severidad),
     recibidoEn: toIso(row.RecibidoEn),

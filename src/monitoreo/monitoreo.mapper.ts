@@ -322,6 +322,8 @@ function mapUltimoEventoAlarmaRow(
     Severidad: Number(row.ueaSeveridad ?? 1),
     RecibidoEn: row.ueaRecibidoEn as Date | string,
     EsRestauracion: Number(row.ueaEsRestauracion ?? 0),
+    ZonaNombreNext: str(row.ueaZonaNombreNext),
+    UsuarioNombre: str(row.ueaUsuarioNombre),
   });
 }
 
