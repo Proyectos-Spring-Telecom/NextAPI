@@ -20,6 +20,7 @@
 | [diagnostico-modelo.md](./diagnostico-modelo.md) | Diagnóstico del modelo de datos, integridad, visibilidad por rol y datos reales (fase 0 del motor de activos) |
 | [remediacion-ordenes-servicio.md](./remediacion-ordenes-servicio.md) | Hallazgos de las revisiones independientes de órdenes de servicio y la prueba que demuestra cada corrección |
 | [supervision.md](./supervision.md) | Supervisión de la operación: bot de Telegram (comandos y cierres de turno) y API /supervision/* para el front y el textAgent |
+| [paneles-gestion.md](./paneles-gestion.md) | Gestión de paneles de alarma (nivel 1): zonas, usuarios del teclado, contactos, procedimientos y horario esperado; solo en Next, no se manda nada al panel |
 | [consumo-instalaciones-paginado-angular.md](./consumo-instalaciones-paginado-angular.md) | Front: listado paginado de instalaciones |
 | [consumo-vehiculo-por-placa.md](./consumo-vehiculo-por-placa.md) | Consulta de vehículo por placa |
 | [consumo-socket-alarmas-paneles.md](./consumo-socket-alarmas-paneles.md) | Socket de alarmas de paneles AX PRO |
