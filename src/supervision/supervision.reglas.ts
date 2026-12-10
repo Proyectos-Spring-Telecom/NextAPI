@@ -6,8 +6,6 @@
 
 /** Cambios de turno de monitoreo (Israel, 6/12/2026): 07:30 y 19:30. */
 export const CAMBIOS_TURNO_MIN = [7 * 60 + 30, 19 * 60 + 30] as const;
-/** Hora del resumen diario (últimas 24 h). */
-export const RESUMEN_DIARIO_MIN = 8 * 60;
 
 export interface Turno {
   inicio: Date;
@@ -51,14 +49,6 @@ export function turnoPorResumir(ahora: Date, ultimoFin: Date | null): Turno | nu
   // Tolerancia: solo dentro de las 2 h siguientes al cambio (un reinicio largo no manda resúmenes viejos).
   if (ahora.getTime() - t.fin.getTime() > 2 * 3_600_000) return null;
   return t;
-}
-
-/** Inicio del día (fecha pared) del resumen diario pendiente, o null. */
-export function diarioPorEnviar(ahora: Date, ultimoDia: string | null): string | null {
-  const min = ahora.getUTCHours() * 60 + ahora.getUTCMinutes();
-  if (min < RESUMEN_DIARIO_MIN || min > RESUMEN_DIARIO_MIN + 120) return null;
-  const dia = new Date(inicioDelDia(ahora)).toISOString().slice(0, 10);
-  return dia === ultimoDia ? null : dia;
 }
 
 export function escaparHtml(s: unknown): string {

@@ -1,6 +1,5 @@
 import {
   claveEpisodio,
-  diarioPorEnviar,
   duracion,
   escaparHtml,
   fechaCorta,
@@ -35,12 +34,6 @@ describe('turnos 07:30 / 19:30', () => {
     expect(turnoPorResumir(d('2026-12-06T10:00:00'), d('2026-12-05T19:30:00'))).toBeNull();
   });
 
-  it('diario a las 08:00, una vez por día', () => {
-    expect(diarioPorEnviar(d('2026-12-06T07:59:00'), null)).toBeNull();
-    expect(diarioPorEnviar(d('2026-12-06T08:01:00'), null)).toBe('2026-12-06');
-    expect(diarioPorEnviar(d('2026-12-06T08:30:00'), '2026-12-06')).toBeNull();
-    expect(diarioPorEnviar(d('2026-12-06T11:00:00'), null)).toBeNull();
-  });
 });
 
 describe('episodios y tiempos', () => {

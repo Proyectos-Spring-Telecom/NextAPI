@@ -3,20 +3,19 @@ import { dirname } from 'path';
 
 /**
  * Estado mínimo de la supervisión en un archivo JSON (sin tabla nueva): qué ya
- * se avisó, el último resumen de turno y diario y el offset de getUpdates. Así
+ * se avisó, el último cierre de turno y el offset de getUpdates. Así
  * un reinicio no repite avisos ni resúmenes.
  */
 interface Estado {
   avisados: Record<string, number>;
   ultimoFinTurno: string | null;
-  ultimoDiario: string | null;
   offset: number;
 }
 
 const VIDA_AVISO_MS = 7 * 86_400_000;
 
 export class SupervisionEstadoStore {
-  private estado: Estado = { avisados: {}, ultimoFinTurno: null, ultimoDiario: null, offset: 0 };
+  private estado: Estado = { avisados: {}, ultimoFinTurno: null, offset: 0 };
 
   constructor(private readonly ruta: string) {
     try {
@@ -24,7 +23,6 @@ export class SupervisionEstadoStore {
       this.estado = {
         avisados: e.avisados && typeof e.avisados === 'object' ? e.avisados : {},
         ultimoFinTurno: e.ultimoFinTurno ?? null,
-        ultimoDiario: e.ultimoDiario ?? null,
         offset: Number(e.offset) || 0,
       };
     } catch {
@@ -47,15 +45,6 @@ export class SupervisionEstadoStore {
 
   set ultimoFinTurno(d: Date | null) {
     this.estado.ultimoFinTurno = d ? d.toISOString() : null;
-    this.guardar();
-  }
-
-  get ultimoDiario(): string | null {
-    return this.estado.ultimoDiario;
-  }
-
-  set ultimoDiario(d: string | null) {
-    this.estado.ultimoDiario = d;
     this.guardar();
   }
 

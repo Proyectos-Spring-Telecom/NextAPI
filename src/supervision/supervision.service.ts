@@ -17,7 +17,6 @@ import {
 } from './supervision.bus';
 import {
   claveEpisodio,
-  diarioPorEnviar,
   duracion,
   escaparHtml as h,
   fechaCorta,
@@ -103,7 +102,7 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
     busSupervision.removeAllListeners();
   }
 
-  /** Cada minuto: alertas sin atender, incidentes de más de 24 h y resúmenes pendientes. */
+  /** Cada minuto: alertas sin atender, incidentes de más de 24 h y cierre de turno pendiente (07:30 y 19:30). */
   async tick(ahora: Date = nowMexicoCityAsUtcDate()): Promise<void> {
     if (this.enTick) return;
     this.enTick = true;
@@ -113,14 +112,8 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
       const turno = turnoPorResumir(ahora, this.estado.ultimoFinTurno);
       if (turno) {
         this.estado.ultimoFinTurno = turno.fin;
-        await this.telegram.enviar(await this.resumen(turno.inicio, turno.fin, `📊 <b>Cierre de turno de ${turno.nombre.toLowerCase()}</b> (${fechaCorta(turno.inicio)} – ${horaCorta(turno.fin)})`));
-      }
-      const dia = diarioPorEnviar(ahora, this.estado.ultimoDiario);
-      if (dia) {
-        this.estado.ultimoDiario = dia;
         this.estado.purgar();
-        const desde = new Date(ahora.getTime() - 86_400_000);
-        await this.telegram.enviar(await this.resumen(desde, ahora, `🗓 <b>Resumen de las últimas 24 h</b> (${fechaCorta(desde)} – ${fechaCorta(ahora)})`));
+        await this.telegram.enviar(await this.resumen(turno.inicio, turno.fin, `📊 <b>Cierre de turno de ${turno.nombre.toLowerCase()}</b> (${fechaCorta(turno.inicio)} – ${horaCorta(turno.fin)})`));
       }
     } catch (e) {
       this.logger.warn(`tick: ${(e as Error)?.message}`);
@@ -536,7 +529,7 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
             '/pendientes — alertas sin atender ahora\n' +
             '/turno — resumen del turno en curso\n' +
             '/operador &lt;nombre&gt; — atenciones y tiempo de respuesta\n' +
-            `Avisos automáticos: alerta sin atender a los ${this.minutosSinAtender()} min, paros, incidentes de clientes, incidentes de más de 24 h y resumen a las 07:30, 19:30 y 08:00.`,
+            `Avisos automáticos: alerta sin atender a los ${this.minutosSinAtender()} min, paros, incidentes de clientes, incidentes de más de 24 h y cierre de turno a las 07:30 y 19:30.`,
         );
         return;
       default:
