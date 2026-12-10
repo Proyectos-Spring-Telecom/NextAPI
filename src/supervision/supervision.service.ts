@@ -321,6 +321,8 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
       .join(' · ');
     const ops = porOperador(respuestas);
     const sinAtender = this.pendientes.filter((p) => venceSinAtender(p.inicio, hasta, this.minutosSinAtender()));
+    const incidentes = await this.detalleIncidentes(d, a);
+    const servicios = await this.servicios(d, a, hasta);
     const lineas = [
       titulo,
       '',
@@ -332,6 +334,10 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
       ...(ops.length ? ops.slice(0, 10).map((o) => `• ${h(o.operador)}: ${o.atendidas} · prom. ${h(duracion(o.promedioMin))}`) : ['• Sin atenciones registradas']),
       '',
       `<b>Incidentes:</b> ${Number(inc[0]?.abiertos ?? 0)} abiertos · ${Number(inc[0]?.cerrados ?? 0)} cerrados · ${Number(inc[0]?.siguenAbiertos ?? 0)} siguen abiertos`,
+      ...incidentes,
+      '',
+      ...servicios,
+      '',
       `<b>Paros:</b> ${paros.length ? paros.map((p) => `${p.accion === 'activar' ? 'activados' : 'quitados'} ${p.n}`).join(' · ') : 'ninguno'}`,
       `<b>Unidades sin reporte ahora:</b> ${sinRep?.n ?? '—'}`,
     ];
@@ -359,13 +365,121 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
       `SELECT NULLIF(CONCAT_WS(' ', u.Nombre, u.ApellidoPaterno), '') AS operador,
               TIMESTAMPDIFF(SECOND, i.FechaInicio, COALESCE(s.FechaHora, i.FechaCierre)) / 60 AS minutos
          FROM Incidentes i
-         LEFT JOIN SeguimientoIncidentes s ON s.Id = (SELECT MIN(s2.Id) FROM SeguimientoIncidentes s2 WHERE s2.IdIncidente = i.Id)
+         LEFT JOIN SeguimientoIncidentes s ON s.Id = (${SQL_PRIMERA_ACCION})
          LEFT JOIN Usuarios u ON u.Id = s.IdUsuario
         WHERE i.Estatus = 0 AND i.FechaCierre >= ? AND i.FechaCierre < ?
           AND JSON_EXTRACT(i.DatosOrigen, '$.alerta') IS NULL ${filtro}`,
       [desde, hasta, ...like],
     ).catch(() => [])) as Array<{ operador: string | null; minutos: number }>;
     return [...enterados, ...incidentes].map((r) => ({ operador: r.operador, minutos: Number(r.minutos) }));
+  }
+
+  /**
+   * Incidentes abiertos o cerrados en el periodo: unidad, cliente, tipo,
+   * quién respondió primero (sin contar la nota automática), quién cerró y
+   * el resultado final.
+   */
+  async detalleIncidentes(desde: string, hasta: string): Promise<string[]> {
+    const filas = (await this.dataSource.query(
+      `SELECT i.Id AS id, i.FechaInicio AS inicio, i.FechaCierre AS cierre, i.Estatus AS estatus,
+              i.Descripcion AS descripcion, c.Nombre AS cliente,
+              CAST(JSON_EXTRACT(i.DatosOrigen, '$.estado') AS SIGNED) AS estado,
+              JSON_UNQUOTE(JSON_EXTRACT(i.DatosOrigen, '$.imei')) AS imei,
+              s1.FechaHora AS primera, NULLIF(CONCAT_WS(' ', u1.Nombre, u1.ApellidoPaterno), '') AS respondio,
+              NULLIF(CONCAT_WS(' ', uc.Nombre, uc.ApellidoPaterno), '') AS cerro,
+              (SELECT sr.Actividad FROM SeguimientoIncidentes sr
+                WHERE sr.IdIncidente = i.Id AND sr.Medio = 'Resultado final' ORDER BY sr.Id DESC LIMIT 1) AS resultado
+         FROM Incidentes i
+         LEFT JOIN Clientes c ON c.Id = i.IdCliente
+         LEFT JOIN SeguimientoIncidentes s1 ON s1.Id = (${SQL_PRIMERA_ACCION})
+         LEFT JOIN Usuarios u1 ON u1.Id = s1.IdUsuario
+         LEFT JOIN SeguimientoIncidentes sc ON sc.Id = (SELECT MAX(s3.Id) FROM SeguimientoIncidentes s3
+                                                         WHERE s3.IdIncidente = i.Id AND s3.Medio = 'Cierre')
+         LEFT JOIN Usuarios uc ON uc.Id = sc.IdUsuario
+        WHERE (i.FechaInicio >= ? AND i.FechaInicio < ?) OR (i.FechaCierre >= ? AND i.FechaCierre < ?)
+        ORDER BY i.Id`,
+      [desde, hasta, desde, hasta],
+    ).catch(() => [])) as Array<{
+      id: number; inicio: Date; cierre: Date | null; estatus: number; descripcion: string | null; cliente: string | null;
+      estado: number | null; imei: string | null; primera: Date | null; respondio: string | null; cerro: string | null; resultado: string | null;
+    }>;
+    const max = 12;
+    const lineas: string[] = [];
+    for (const f of filas.slice(0, max)) {
+      const unidad = f.imei ? await this.etiquetaPorImei(f.imei) : null;
+      const tipo = f.estado != null ? (ETIQUETAS_ESTADO_POSICION[Number(f.estado)] ?? null) : null;
+      const cab = [unidad ? `<b>${h(unidad)}</b>` : null, f.cliente ? h(f.cliente) : null, tipo ? h(tipo) : null].filter(Boolean).join(' · ');
+      const inicio = new Date(f.inicio);
+      const resp = f.primera
+        ? `respuesta ${h(duracion((new Date(f.primera).getTime() - inicio.getTime()) / 60_000))}${f.respondio ? ` (${h(f.respondio)})` : ''}`
+        : 'sin acciones registradas';
+      const fin = f.cierre
+        ? `cerró ${horaCorta(f.cierre)}${f.cerro ? ` (${h(f.cerro)})` : ''} · duró ${h(duracion((new Date(f.cierre).getTime() - inicio.getTime()) / 60_000))}`
+        : 'sigue abierto';
+      const res = f.resultado ? `\n   Resultado: ${h(f.resultado.slice(0, 120))}` : !tipo && f.descripcion ? `\n   ${h(f.descripcion.slice(0, 120))}` : '';
+      lineas.push(`• #${f.id} ${cab || 'Sin unidad'}\n   Abrió ${horaCorta(inicio)} · ${resp} · ${fin}${res}`);
+    }
+    if (filas.length > max) lineas.push(`…y ${filas.length - max} más`);
+    return lineas;
+  }
+
+  /**
+   * Servicios de campo (OrdenesServicio): programados en el periodo, cerrados,
+   * no cumplidos con su motivo, cancelados, atrasados y por técnico.
+   */
+  async servicios(desde: string, hasta: string, ahora: Date): Promise<string[]> {
+    const filas = (await this.dataSource.query(
+      `SELECT o.Id AS id, o.Folio AS folio, o.TipoServicio AS tipo, o.Estatus AS estatus, o.Cita AS cita,
+              o.FechaInicio AS inicio, o.FechaCierre AS cierre, o.FechaActualizacion AS actualizada,
+              c.Nombre AS cliente, m.Nombre AS motivo,
+              NULLIF(CONCAT_WS(' ', u.Nombre, u.ApellidoPaterno), '') AS tecnico
+         FROM OrdenesServicio o
+         LEFT JOIN Clientes c ON c.Id = o.IdCliente
+         LEFT JOIN Usuarios u ON u.Id = o.IdTecnico
+         LEFT JOIN CatMotivosOrdenServicio m ON m.Clave = o.ClaveMotivo
+        WHERE (o.Cita >= ? AND o.Cita < ?)
+           OR (o.FechaCierre >= ? AND o.FechaCierre < ?)
+           OR (o.Estatus IN ('no_cumplida','cancelada') AND o.FechaActualizacion >= ? AND o.FechaActualizacion < ?)
+           OR (o.Estatus IN ('programada','borrador') AND o.Cita < ?)`,
+      [desde, hasta, desde, hasta, desde, hasta, hasta],
+    ).catch(() => [])) as Array<{
+      id: number; folio: string | null; tipo: string; estatus: string; cita: Date | null; inicio: Date | null; cierre: Date | null;
+      actualizada: Date; cliente: string | null; motivo: string | null; tecnico: string | null;
+    }>;
+    if (!filas.length) return ['<b>Servicios de campo:</b> ninguno programado ni cerrado'];
+    const enRango = (x: Date | null) => x != null && fechaPared(new Date(x)) >= desde && fechaPared(new Date(x)) < hasta;
+    const programados = filas.filter((f) => enRango(f.cita)).length;
+    const cerrados = filas.filter((f) => f.estatus === 'cerrada' && enRango(f.cierre));
+    const noCumplidos = filas.filter((f) => f.estatus === 'no_cumplida' && enRango(f.actualizada));
+    const cancelados = filas.filter((f) => f.estatus === 'cancelada' && enRango(f.actualizada));
+    const enCurso = filas.filter((f) => f.estatus === 'borrador');
+    const atrasados = filas.filter((f) => f.estatus === 'programada' && f.cita && new Date(f.cita).getTime() < ahora.getTime());
+    const nombre = (f: (typeof filas)[number]) => `${h(f.folio ?? `#${f.id}`)} ${h(TIPO_SERVICIO[f.tipo] ?? f.tipo)}${f.cliente ? ` · ${h(f.cliente)}` : ''}`;
+    const lineas = [
+      `<b>Servicios de campo:</b> ${programados} programados · ${cerrados.length} cerrados · ${noCumplidos.length} no cumplidos · ${cancelados.length} cancelados · ${enCurso.length} en curso`,
+    ];
+    for (const f of noCumplidos.slice(0, 5)) lineas.push(`• ❌ ${nombre(f)} — ${h(f.motivo ?? 'sin motivo')}${f.tecnico ? ` (${h(f.tecnico)})` : ''}`);
+    for (const f of atrasados.slice(0, 5)) {
+      lineas.push(`• ⏰ ${nombre(f)} — cita ${fechaCorta(f.cita)} sin iniciar${f.tecnico ? ` (${h(f.tecnico)})` : ''}`);
+    }
+    const porTec = new Map<string, { n: number; suma: number; conTiempo: number }>();
+    for (const f of cerrados) {
+      const k = f.tecnico ?? 'Sin técnico';
+      const a = porTec.get(k) ?? { n: 0, suma: 0, conTiempo: 0 };
+      a.n += 1;
+      if (f.inicio && f.cierre) {
+        a.suma += (new Date(f.cierre).getTime() - new Date(f.inicio).getTime()) / 60_000;
+        a.conTiempo += 1;
+      }
+      porTec.set(k, a);
+    }
+    if (porTec.size) {
+      lineas.push('<i>Cerrados por técnico:</i>');
+      for (const [t, a] of [...porTec.entries()].sort((x, y) => y[1].n - x[1].n)) {
+        lineas.push(`• ${h(t)}: ${a.n}${a.conTiempo ? ` · prom. en sitio ${h(duracion(a.suma / a.conTiempo))}` : ''}`);
+      }
+    }
+    return lineas;
   }
 
   // ---------- Comandos ----------
@@ -468,6 +582,21 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
     return u?.n ?? null;
   }
 }
+
+/**
+ * Primera acción humana de un incidente: la nota «Alerta automática» que el
+ * sistema agrega al abrirlo no tiene usuario y no cuenta como respuesta.
+ */
+const SQL_PRIMERA_ACCION = `SELECT MIN(s2.Id) FROM SeguimientoIncidentes s2
+   WHERE s2.IdIncidente = i.Id AND s2.IdUsuario IS NOT NULL AND COALESCE(s2.Medio, '') <> 'Alerta automática'`;
+
+const TIPO_SERVICIO: Record<string, string> = {
+  instalacion: 'Instalación',
+  desinstalacion: 'Desinstalación',
+  c_equipo: 'Cambio de equipo',
+  c_sim: 'Cambio de SIM',
+  revision: 'Revisión',
+};
 
 /** Mismo nombre que la app y las notificaciones: económico, placa, persona, eco del equipo. */
 const SQL_ETIQUETA = `COALESCE(NULLIF(v.NumeroEconomico, ''), NULLIF(v.Placa, ''), NULLIF(per.Nombre, ''), NULLIF(d.Eco, ''), NULLIF(a.Nombre, ''), p.Nombre)`;
