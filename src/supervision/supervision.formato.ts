@@ -239,3 +239,25 @@ export function fmtEquipo(e: { monitoreo: MiembroEquipo[]; tecnicos: MiembroEqui
     '<i>Usuarios activos de Next con rol de monitoreo o técnico; aparte, quien atendió alertas, incidentes o paros con otro rol.</i>',
   ].join('\n');
 }
+
+/** Explicación de las preguntas abiertas (todavía no disponibles en el bot). */
+export function fmtPreguntasAbiertas(guardadas: number): string {
+  return [
+    '🧠 <b>Preguntas abiertas</b>',
+    '<b>Estado:</b> en preparación, todavía no disponibles. Por ahora usa los comandos (/ayuda).',
+    '',
+    '<b>Cómo van a funcionar:</b>',
+    '• Escribes la pregunta con tus palabras, mencionando al bot o respondiendo a uno de sus mensajes.',
+    '• El agente de Spring entiende qué preguntas y la convierte en una de las consultas del bot: alertas, incidentes, operadores, servicios, técnicos, unidades, paros o sin reporte, del turno o de las fechas que digas.',
+    '• La respuesta sale de los datos de Next, igual que los comandos: no inventa cifras. Si la pregunta no corresponde a ninguna consulta, te lo dice y te sugiere el comando.',
+    '• Solo consulta; no cambia nada en Next.',
+    '',
+    '<b>Ejemplos:</b>',
+    '• ¿Qué técnico cerró más servicios esta semana?',
+    '• ¿Cuánto tardó monitoreo en responder las alertas de anoche?',
+    '• ¿Qué unidades de Lord Logistic no reportan?',
+    '',
+    '<b>Ayúdanos a prepararlo:</b> escribe las preguntas que harías como <code>/preguntas tu pregunta</code> y quedan guardadas para enseñarle al agente.',
+    `Preguntas guardadas: ${guardadas}.`,
+  ].join('\n');
+}

@@ -2,7 +2,8 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import { DataSource } from 'typeorm';
-import { join } from 'path';
+import { appendFileSync, mkdirSync, readFileSync } from 'fs';
+import { dirname, join } from 'path';
 import { nowMexicoCityAsUtcDate, fechaPared } from 'src/utils/datetime-mexico.util';
 import { ETIQUETAS_ESTADO_POSICION } from 'src/incidentes/incidentes-alerta.util';
 import { AlertasAtendidasService } from 'src/monitoreo/alertas-atendidas.service';
@@ -15,6 +16,7 @@ import {
   fmtIncidente,
   fmtOperador,
   fmtParos,
+  fmtPreguntasAbiertas,
   fmtResumen,
   fmtServicios,
   fmtSinReporte,
@@ -72,6 +74,7 @@ const COMANDOS: ReadonlyArray<readonly [string, string, string]> = [
   ['unidad', 'Alertas, incidentes y paros de una unidad', '/unidad 247'],
   ['paros', 'Paros del turno y cómo terminaron', '/paros'],
   ['sinreporte', 'Unidades sin reporte ahora', '/sinreporte'],
+  ['preguntas', 'Preguntas abiertas: cómo funcionarán y guardar ejemplos', '/preguntas ¿qué técnico cerró más servicios esta semana?'],
   ['ayuda', 'Qué puede hacer el bot', ''],
 ];
 
@@ -330,12 +333,14 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
         this.estado.offset = Number(u.update_id) + 1;
         if (String(u.message?.chat?.id ?? '') !== this.telegram.chat) continue; // solo el grupo configurado
         const c = leerComando(u.message?.text);
-        if (c) await this.responder(c.cmd, c.arg).catch((e) => this.logger.warn(`comando ${c.cmd}: ${(e as Error)?.message}`));
+        const de = u.message?.from;
+        const autor = [de?.first_name, de?.last_name].filter(Boolean).join(' ') || de?.username || null;
+        if (c) await this.responder(c.cmd, c.arg, autor).catch((e) => this.logger.warn(`comando ${c.cmd}: ${(e as Error)?.message}`));
       }
     }
   }
 
-  async responder(cmd: string, arg: string): Promise<void> {
+  async responder(cmd: string, arg: string, autor: string | null = null): Promise<void> {
     const ahora = nowMexicoCityAsUtcDate();
     switch (cmd) {
       case 'pendientes': {
@@ -386,6 +391,17 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
       case 'paros': {
         const p = periodoDeComando(arg, ahora);
         await this.telegram.enviar(fmtParos(await this.consultas.paros(p), p.nombre));
+        return;
+      }
+      case 'preguntas': {
+        if (arg.length >= 5) {
+          const n = this.guardarPregunta(arg, autor);
+          await this.telegram.enviar(
+            n ? `✅ Pregunta guardada (#${n}). Con estas preguntas se prepara al agente.` : '⚠️ No se pudo guardar la pregunta; inténtalo más tarde.',
+          );
+          return;
+        }
+        await this.telegram.enviar(fmtPreguntasAbiertas(this.preguntasGuardadas()));
         return;
       }
       case 'equipo':
@@ -446,6 +462,31 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
       '• Incidentes abiertos por un cliente y los que llevan más de 24 h',
       '• Cierre de turno a las 07:30 y a las 19:30',
     ].join('\n');
+  }
+
+  private rutaPreguntas(): string {
+    return String(this.config.get('SUPERVISION_PREGUNTAS_PATH') ?? '') || join(process.cwd(), 'data', 'supervision-preguntas.jsonl');
+  }
+
+  /** Guarda una pregunta de ejemplo para el agente (JSONL). Devuelve el total o null si falla. */
+  private guardarPregunta(texto: string, autor: string | null): number | null {
+    try {
+      const ruta = this.rutaPreguntas();
+      mkdirSync(dirname(ruta), { recursive: true });
+      appendFileSync(ruta, JSON.stringify({ fecha: fechaPared(nowMexicoCityAsUtcDate()), autor, pregunta: texto.slice(0, 500) }) + '\n');
+      return this.preguntasGuardadas();
+    } catch (e) {
+      this.logger.warn(`no se pudo guardar la pregunta: ${(e as Error)?.message}`);
+      return null;
+    }
+  }
+
+  private preguntasGuardadas(): number {
+    try {
+      return readFileSync(this.rutaPreguntas(), 'utf8').split('\n').filter((l) => l.trim()).length;
+    } catch {
+      return 0;
+    }
   }
 
   // ---------- Apoyo ----------

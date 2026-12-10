@@ -105,5 +105,5 @@ interface TelegramRespuesta {
 
 export interface TelegramUpdate {
   update_id: number;
-  message?: { chat?: { id?: number }; text?: string };
+  message?: { chat?: { id?: number }; text?: string; from?: { first_name?: string; last_name?: string; username?: string } };
 }

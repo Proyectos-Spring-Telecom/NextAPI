@@ -24,6 +24,7 @@ Sin argumento = turno en curso; agregar `anterior` = turno anterior completo.
 | `/unidad 247 [anterior]` | Alertas, incidentes, paros y último reporte de una unidad |
 | `/paros [anterior]` | Paros del turno y cómo terminaron |
 | `/sinreporte` | Unidades sin reporte ahora |
+| `/preguntas [texto]` | Sin texto: cómo funcionarán las preguntas abiertas (en preparación). Con texto: guarda la pregunta como ejemplo para el agente (`data/supervision-preguntas.jsonl`, o `SUPERVISION_PREGUNTAS_PATH`) |
 | `/ayuda` | Capacidades del bot |
 
 El menú de «/» se registra en el grupo al arrancar (`setMyCommands` con alcance de chat).
