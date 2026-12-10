@@ -39,7 +39,7 @@ JWT de usuario (`Authorization: Bearer`), roles **SA, DEV y ADMIN** (ve toda la 
 | Endpoint | Devuelve |
 |---|---|
 | `GET /supervision/turno` | Reporte de turno como datos (alertas por tipo, operadores, incidentes con detalle, servicios, paros, sin reporte) |
-| `GET /supervision/equipo` | Catálogo del equipo operativo: `monitoreo[]` y `tecnicos[]` con `idUsuario`, `nombre`, `rol`, `ultimoAcceso` |
+| `GET /supervision/equipo` | Catálogo del equipo operativo: `monitoreo[]`, `tecnicos[]` y `apoyo[]` (SA/DEV/ADMIN que atendieron monitoreo en 7 días, con `acciones`), con `idUsuario`, `nombre`, `rol`, `ultimoAcceso` |
 | `GET /supervision/incidentes` | Incidentes abiertos o cerrados en el periodo: unidad, cliente, `codigoAlerta`, primera respuesta, quién cerró, duración, resultado |
 | `GET /supervision/incidentes/:id` | Incidente + `bitacora[]` ordenada (404 si no existe) |
 | `GET /supervision/alertas?estatus=` | Inicio de cada episodio; `estatus` `ENTERADO` \| `INCIDENTE` \| `SIN_ATENDER`, `atendidaPor`, `atendidaEn`, `respuestaMin`, `enteradoPor`, `enteradoEn`, `idIncidente` |

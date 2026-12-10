@@ -174,6 +174,8 @@ export interface MiembroEquipo {
   nombre: string;
   rol: string;
   ultimoAcceso: string | null;
+  /** Solo en `apoyo`: acciones de monitoreo en los últimos 7 días («Enterado», bitácora de incidentes, paros). */
+  acciones?: number;
 }
 
 @Injectable()
@@ -593,10 +595,12 @@ export class SupervisionConsultas {
   }
 
   /**
-   * Equipo operativo activo: monitoreo (jefe y monitoristas) y técnicos de
-   * campo (instaladores). Catálogo de nombres para el bot y el agente.
+   * Equipo operativo activo: monitoreo (jefe y monitoristas), técnicos de
+   * campo (instaladores) y `apoyo`: usuarios de Spring con otro rol (SA, DEV,
+   * ADMIN) que atendieron monitoreo en los últimos 7 días, sin cambiarles el
+   * rol. Catálogo de nombres para el bot y el agente.
    */
-  async equipo(): Promise<{ monitoreo: MiembroEquipo[]; tecnicos: MiembroEquipo[] }> {
+  async equipo(): Promise<{ monitoreo: MiembroEquipo[]; tecnicos: MiembroEquipo[]; apoyo: MiembroEquipo[] }> {
     const filas = (await this.ds.query(
       `SELECT u.Id AS id, ${nombreUsuario('u')} AS nombre, u.UserName AS usuario, u.IdRol AS idRol, r.Nombre AS rol, u.UltimoLogin AS ultimo
          FROM Usuarios u LEFT JOIN Roles r ON r.Id = u.IdRol
@@ -609,9 +613,27 @@ export class SupervisionConsultas {
       rol: f.rol ?? `Rol ${f.idRol}`,
       ultimoAcceso: iso(f.ultimo),
     });
+    const apoyo = (await this.ds
+      .query(
+        `SELECT u.Id AS id, ${nombreUsuario('u')} AS nombre, u.UserName AS usuario, u.IdRol AS idRol, r.Nombre AS rol, u.UltimoLogin AS ultimo,
+                SUM(a.n) AS acciones
+           FROM (SELECT IdUsuario AS idUsuario, COUNT(*) AS n FROM AlertasRevisadas WHERE Fecha >= NOW() - INTERVAL 7 DAY GROUP BY IdUsuario
+                 UNION ALL
+                 SELECT IdUsuario, COUNT(*) FROM SeguimientoIncidentes
+                  WHERE FechaHora >= NOW() - INTERVAL 7 DAY AND IdUsuario IS NOT NULL AND COALESCE(Medio, '') <> 'Alerta automática' GROUP BY IdUsuario
+                 UNION ALL
+                 SELECT IdUsuario, COUNT(*) FROM ParoMotorSolicitudes WHERE FechaCreacion >= NOW() - INTERVAL 7 DAY GROUP BY IdUsuario) a
+           JOIN Usuarios u ON u.Id = a.idUsuario
+           LEFT JOIN Roles r ON r.Id = u.IdRol
+          WHERE u.Estatus = 1 AND u.IdRol IN (${EnumRoles.SA}, ${EnumRoles.DEV}, ${EnumRoles.ADMIN})
+          GROUP BY u.Id, u.Nombre, u.ApellidoPaterno, u.UserName, u.IdRol, r.Nombre, u.UltimoLogin
+          ORDER BY acciones DESC`,
+      )
+      .catch(() => [])) as Array<(typeof filas)[number] & { acciones: number }>;
     return {
       monitoreo: filas.filter((f) => Number(f.idRol) !== EnumRoles.TECNICO).map(m),
       tecnicos: filas.filter((f) => Number(f.idRol) === EnumRoles.TECNICO).map(m),
+      apoyo: apoyo.map((f) => ({ ...m(f), acciones: Number(f.acciones) })),
     };
   }
 

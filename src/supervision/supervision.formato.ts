@@ -217,7 +217,7 @@ export function fmtOperador(nombre: string, turno: Array<{ operador: string; ate
   return `👤 <b>Operador «${h(nombre)}»</b>\n<b>Turno en curso:</b>\n${f(turno)}\n<b>Últimas 24 h:</b>\n${f(dia)}`;
 }
 
-export function fmtEquipo(e: { monitoreo: MiembroEquipo[]; tecnicos: MiembroEquipo[] }): string {
+export function fmtEquipo(e: { monitoreo: MiembroEquipo[]; tecnicos: MiembroEquipo[]; apoyo: MiembroEquipo[] }): string {
   const linea = (m: MiembroEquipo, conRol: boolean) =>
     `• ${h(m.nombre)}${conRol ? ` · ${h(m.rol)}` : ''} — último acceso ${m.ultimoAcceso ? fc(m.ultimoAcceso) : 'nunca'}`;
   return [
@@ -228,7 +228,14 @@ export function fmtEquipo(e: { monitoreo: MiembroEquipo[]; tecnicos: MiembroEqui
     '',
     `<b>Técnicos de campo (${e.tecnicos.length}):</b>`,
     ...(e.tecnicos.length ? e.tecnicos.map((m) => linea(m, false)) : ['• Nadie con usuario activo']),
+    ...(e.apoyo.length
+      ? [
+          '',
+          `<b>También atendieron monitoreo (7 días):</b>`,
+          ...e.apoyo.map((m) => `• ${h(m.nombre)} · ${h(m.rol)} — ${m.acciones} acciones · último acceso ${m.ultimoAcceso ? fc(m.ultimoAcceso) : 'nunca'}`),
+        ]
+      : []),
     '',
-    '<i>Usuarios activos de Next con rol de monitoreo o técnico.</i>',
+    '<i>Usuarios activos de Next con rol de monitoreo o técnico; aparte, quien atendió alertas, incidentes o paros con otro rol.</i>',
   ].join('\n');
 }
