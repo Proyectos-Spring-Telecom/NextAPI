@@ -33,6 +33,12 @@ export class SupervisionController {
     return this.consultas.resumen(this.periodo(q));
   }
 
+  @Get('equipo')
+  @ApiOperation({ summary: 'Equipo operativo activo: monitoreo (jefe y monitoristas) y técnicos de campo, con último acceso' })
+  equipo() {
+    return this.consultas.equipo();
+  }
+
   @Get('incidentes')
   @ApiOperation({ summary: 'Incidentes abiertos o cerrados en el periodo, con primera respuesta, cierre y resultado' })
   async incidentes(@Query() q: QueryPeriodo) {

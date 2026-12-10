@@ -18,6 +18,7 @@ Sin argumento = turno en curso; agregar `anterior` = turno anterior completo.
 | `/alertas [anterior]` | Cada alerta del turno y cómo se atendió («Enterado» o incidente) |
 | `/incidente 172` | Bitácora completa del incidente |
 | `/operador Crystal` | Atenciones y respuesta promedio (turno y 24 h) |
+| `/equipo` | Monitoristas (jefe y monitoreo) y técnicos de campo activos, con su último acceso |
 | `/servicios [anterior]` | Órdenes de servicio del turno, una por una |
 | `/tecnico Juan [anterior]` | Servicios de un técnico (turno y 7 días) |
 | `/unidad 247 [anterior]` | Alertas, incidentes, paros y último reporte de una unidad |
@@ -38,6 +39,7 @@ JWT de usuario (`Authorization: Bearer`), roles **SA, DEV y ADMIN** (ve toda la 
 | Endpoint | Devuelve |
 |---|---|
 | `GET /supervision/turno` | Reporte de turno como datos (alertas por tipo, operadores, incidentes con detalle, servicios, paros, sin reporte) |
+| `GET /supervision/equipo` | Catálogo del equipo operativo: `monitoreo[]` y `tecnicos[]` con `idUsuario`, `nombre`, `rol`, `ultimoAcceso` |
 | `GET /supervision/incidentes` | Incidentes abiertos o cerrados en el periodo: unidad, cliente, `codigoAlerta`, primera respuesta, quién cerró, duración, resultado |
 | `GET /supervision/incidentes/:id` | Incidente + `bitacora[]` ordenada (404 si no existe) |
 | `GET /supervision/alertas?estatus=` | Inicio de cada episodio; `estatus` `ENTERADO` \| `INCIDENTE` \| `SIN_ATENDER`, `atendidaPor`, `atendidaEn`, `respuestaMin`, `enteradoPor`, `enteradoEn`, `idIncidente` |

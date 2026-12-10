@@ -11,6 +11,7 @@ import { SupervisionConsultas } from './supervision.consultas';
 import {
   fmtAlertas,
   fmtCoincidencias,
+  fmtEquipo,
   fmtIncidente,
   fmtOperador,
   fmtParos,
@@ -65,6 +66,7 @@ const COMANDOS: ReadonlyArray<readonly [string, string, string]> = [
   ['alertas', 'Alertas del turno y quién las atendió', '/alertas anterior'],
   ['incidente', 'Bitácora completa de un incidente', '/incidente 172'],
   ['operador', 'Atenciones y tiempo de respuesta de un operador', '/operador Crystal'],
+  ['equipo', 'Quiénes son los monitoristas y los técnicos', '/equipo'],
   ['servicios', 'Servicios de campo del turno, uno por uno', '/servicios'],
   ['tecnico', 'Servicios de un técnico (turno y 7 días)', '/tecnico Juan'],
   ['unidad', 'Alertas, incidentes y paros de una unidad', '/unidad 247'],
@@ -386,6 +388,9 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
         await this.telegram.enviar(fmtParos(await this.consultas.paros(p), p.nombre));
         return;
       }
+      case 'equipo':
+        await this.telegram.enviar(fmtEquipo(await this.consultas.equipo()));
+        return;
       case 'sinreporte':
         await this.telegram.enviar(fmtSinReporte(await this.consultas.sinReporte()));
         return;

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { fechaPared } from 'src/utils/datetime-mexico.util';
 import { ETIQUETAS_ESTADO_POSICION } from 'src/incidentes/incidentes-alerta.util';
+import { EnumRoles } from 'src/common/estatus.enum';
 import { porOperador, type Respuesta } from './supervision.reglas';
 import { ESTADOS_SUPERVISADOS, JOINS_ETIQUETA, SQL_ETIQUETA, SQL_PRIMERA_ACCION, TIPO_SERVICIO, nombreAlerta } from './supervision.sql';
 
@@ -166,6 +167,13 @@ export interface UnidadDetalle extends UnidadEncontrada {
   alertas: AlertaEpisodio[];
   incidentes: Array<{ id: number; abierto: boolean; inicio: string | null; cierre: string | null }>;
   paros: Paro[];
+}
+
+export interface MiembroEquipo {
+  idUsuario: number;
+  nombre: string;
+  rol: string;
+  ultimoAcceso: string | null;
 }
 
 @Injectable()
@@ -581,6 +589,29 @@ export class SupervisionConsultas {
       alertas: await this.alertas(p, imei),
       incidentes: incidentes.map((x) => ({ id: Number(x.id), abierto: Number(x.estatus) === 1, inicio: iso(x.inicio), cierre: iso(x.cierre) })),
       paros: await this.paros(p, idInstalacion),
+    };
+  }
+
+  /**
+   * Equipo operativo activo: monitoreo (jefe y monitoristas) y técnicos de
+   * campo (instaladores). Catálogo de nombres para el bot y el agente.
+   */
+  async equipo(): Promise<{ monitoreo: MiembroEquipo[]; tecnicos: MiembroEquipo[] }> {
+    const filas = (await this.ds.query(
+      `SELECT u.Id AS id, ${nombreUsuario('u')} AS nombre, u.UserName AS usuario, u.IdRol AS idRol, r.Nombre AS rol, u.UltimoLogin AS ultimo
+         FROM Usuarios u LEFT JOIN Roles r ON r.Id = u.IdRol
+        WHERE u.Estatus = 1 AND u.IdRol IN (${EnumRoles.JEFE_MONITOREO}, ${EnumRoles.MONITOREO}, ${EnumRoles.TECNICO})
+        ORDER BY u.IdRol, u.Nombre, u.ApellidoPaterno`,
+    )) as Array<{ id: number; nombre: string | null; usuario: string; idRol: number; rol: string | null; ultimo: Date | null }>;
+    const m = (f: (typeof filas)[number]): MiembroEquipo => ({
+      idUsuario: Number(f.id),
+      nombre: f.nombre ?? f.usuario,
+      rol: f.rol ?? `Rol ${f.idRol}`,
+      ultimoAcceso: iso(f.ultimo),
+    });
+    return {
+      monitoreo: filas.filter((f) => Number(f.idRol) !== EnumRoles.TECNICO).map(m),
+      tecnicos: filas.filter((f) => Number(f.idRol) === EnumRoles.TECNICO).map(m),
     };
   }
 

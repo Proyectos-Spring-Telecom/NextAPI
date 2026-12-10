@@ -3,6 +3,7 @@ import type {
   AlertaEpisodio,
   IncidenteDetalle,
   IncidenteResumen,
+  MiembroEquipo,
   Paro,
   ResumenServicios,
   ResumenTurno,
@@ -214,4 +215,20 @@ export function fmtUnidad(u: UnidadDetalle, periodo: string): string {
 export function fmtOperador(nombre: string, turno: Array<{ operador: string; atendidas: number; promedioMin: number }>, dia: Array<{ operador: string; atendidas: number; promedioMin: number }>): string {
   const f = (xs: typeof turno) => (xs.length ? xs.map((o) => `• ${h(o.operador)}: ${o.atendidas} · prom. ${dur(o.promedioMin)}`).join('\n') : '• Sin atenciones');
   return `👤 <b>Operador «${h(nombre)}»</b>\n<b>Turno en curso:</b>\n${f(turno)}\n<b>Últimas 24 h:</b>\n${f(dia)}`;
+}
+
+export function fmtEquipo(e: { monitoreo: MiembroEquipo[]; tecnicos: MiembroEquipo[] }): string {
+  const linea = (m: MiembroEquipo, conRol: boolean) =>
+    `• ${h(m.nombre)}${conRol ? ` · ${h(m.rol)}` : ''} — último acceso ${m.ultimoAcceso ? fc(m.ultimoAcceso) : 'nunca'}`;
+  return [
+    '👥 <b>Equipo operativo</b>',
+    '',
+    `<b>Monitoreo (${e.monitoreo.length}):</b>`,
+    ...(e.monitoreo.length ? e.monitoreo.map((m) => linea(m, true)) : ['• Nadie con usuario activo']),
+    '',
+    `<b>Técnicos de campo (${e.tecnicos.length}):</b>`,
+    ...(e.tecnicos.length ? e.tecnicos.map((m) => linea(m, false)) : ['• Nadie con usuario activo']),
+    '',
+    '<i>Usuarios activos de Next con rol de monitoreo o técnico.</i>',
+  ].join('\n');
 }
