@@ -40,6 +40,58 @@ export function turnoAnterior(ahora: Date): Turno {
 }
 
 /**
+ * Periodo y texto de un comando de detalle: «/alertas» = turno en curso,
+ * «/alertas anterior» = turno anterior completo; en «/unidad 247 anterior» el
+ * resto del argumento es el texto a buscar.
+ */
+export function periodoDeComando(arg: string, ahora: Date): { desde: Date; hasta: Date; nombre: string; texto: string } {
+  const partes = arg.trim().split(/\s+/).filter(Boolean);
+  const ultima = (partes[partes.length - 1] ?? '').toLowerCase();
+  if (ultima === 'anterior' || ultima === 'ayer') {
+    const t = turnoAnterior(ahora);
+    return { desde: t.inicio, hasta: t.fin, nombre: `turno de ${t.nombre.toLowerCase()} anterior`, texto: partes.slice(0, -1).join(' ') };
+  }
+  const t = turnoDe(ahora);
+  return { desde: t.inicio, hasta: ahora, nombre: `turno de ${t.nombre.toLowerCase()} en curso`, texto: partes.join(' ') };
+}
+
+/** Rango máximo de las consultas de /supervision/* por fechas. */
+export const MAX_DIAS_CONSULTA = 31;
+
+/**
+ * Periodo de la API /supervision/*: `turno=actual|anterior` (por omisión el
+ * turno en curso) o `fechaInicio`/`fechaFin` (YYYY-MM-DD, días completos,
+ * máx. 31). Lanza Error con mensaje para el 400.
+ */
+export function periodoDeConsulta(
+  q: { turno?: string; fechaInicio?: string; fechaFin?: string },
+  ahora: Date,
+): { desde: Date; hasta: Date; nombre: string } {
+  const dia = /^\d{4}-\d{2}-\d{2}$/;
+  if (q.fechaInicio || q.fechaFin) {
+    const ini = q.fechaInicio ?? q.fechaFin!;
+    const fin = q.fechaFin ?? q.fechaInicio!;
+    if (!dia.test(ini) || !dia.test(fin)) throw new Error('fechaInicio y fechaFin van como YYYY-MM-DD');
+    const desde = new Date(`${ini}T00:00:00Z`);
+    const hasta = new Date(new Date(`${fin}T00:00:00Z`).getTime() + DIA_MS);
+    if (!Number.isFinite(desde.getTime()) || !Number.isFinite(hasta.getTime()) || hasta <= desde) throw new Error('Rango de fechas inválido');
+    if (hasta.getTime() - desde.getTime() > MAX_DIAS_CONSULTA * DIA_MS) throw new Error(`El rango máximo es de ${MAX_DIAS_CONSULTA} días`);
+    return { desde, hasta: hasta > ahora ? ahora : hasta, nombre: ini === fin ? `día ${ini}` : `del ${ini} al ${fin}` };
+  }
+  const turno = (q.turno ?? 'actual').toLowerCase();
+  if (turno !== 'actual' && turno !== 'anterior') throw new Error('turno va como actual o anterior');
+  return periodoDeComando(turno === 'anterior' ? 'anterior' : '', ahora);
+}
+
+/** Paginado `{ data, paginated }` (page desde 1, limit 1–200, 50 por omisión). */
+export function paginar<T>(xs: readonly T[], page?: unknown, limit?: unknown): { data: T[]; paginated: { total: number; page: number; lastPage: number; limit: number } } {
+  const l = Math.min(200, Math.max(1, Math.trunc(Number(limit) || 50)));
+  const lastPage = Math.max(1, Math.ceil(xs.length / l));
+  const p = Math.min(lastPage, Math.max(1, Math.trunc(Number(page) || 1)));
+  return { data: xs.slice((p - 1) * l, p * l), paginated: { total: xs.length, page: p, lastPage, limit: l } };
+}
+
+/**
  * ¿Toca mandar el resumen de turno? Sí si el último turno cerrado no se ha
  * resumido. `ultimoFin` = fin del último turno ya enviado (persistido).
  */

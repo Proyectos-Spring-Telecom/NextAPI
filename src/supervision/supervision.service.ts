@@ -5,9 +5,27 @@ import { DataSource } from 'typeorm';
 import { join } from 'path';
 import { nowMexicoCityAsUtcDate, fechaPared } from 'src/utils/datetime-mexico.util';
 import { ETIQUETAS_ESTADO_POSICION } from 'src/incidentes/incidentes-alerta.util';
-import { nombreCatEvento } from 'src/common/cat-eventos.enum';
 import { AlertasAtendidasService } from 'src/monitoreo/alertas-atendidas.service';
 import { TelegramClient } from './telegram.client';
+import { SupervisionConsultas } from './supervision.consultas';
+import {
+  fmtAlertas,
+  fmtCoincidencias,
+  fmtIncidente,
+  fmtOperador,
+  fmtParos,
+  fmtResumen,
+  fmtServicios,
+  fmtSinReporte,
+  fmtTecnico,
+  fmtUnidad,
+} from './supervision.formato';
+import {
+  ESTADOS_SUPERVISADOS,
+  JOINS_ETIQUETA,
+  SQL_ETIQUETA,
+  nombreAlerta,
+} from './supervision.sql';
 import { SupervisionEstadoStore } from './supervision-estado.store';
 import {
   busSupervision,
@@ -22,15 +40,13 @@ import {
   fechaCorta,
   horaCorta,
   leerComando,
+  periodoDeComando,
   porOperador,
   turnoDe,
   turnoPorResumir,
   venceSinAtender,
-  type Respuesta,
 } from './supervision.reglas';
 
-/** Estados de alerta que monitoreo debe atender (mismas reglas que AlertasAtendidasService). */
-const ESTADOS_SUPERVISADOS = [2, 3, 8, 9, 10, 11];
 const TICK_MS = 60_000;
 
 interface Pendiente {
@@ -41,6 +57,21 @@ interface Pendiente {
   inicio: Date;
   clave: string;
 }
+
+/** Menú del bot: comando, descripción (máx. 256) y ejemplo para /ayuda. */
+const COMANDOS: ReadonlyArray<readonly [string, string, string]> = [
+  ['turno', 'Resumen del turno en curso', '/turno'],
+  ['pendientes', 'Alertas sin atender en este momento', '/pendientes'],
+  ['alertas', 'Alertas del turno y quién las atendió', '/alertas anterior'],
+  ['incidente', 'Bitácora completa de un incidente', '/incidente 172'],
+  ['operador', 'Atenciones y tiempo de respuesta de un operador', '/operador Crystal'],
+  ['servicios', 'Servicios de campo del turno, uno por uno', '/servicios'],
+  ['tecnico', 'Servicios de un técnico (turno y 7 días)', '/tecnico Juan'],
+  ['unidad', 'Alertas, incidentes y paros de una unidad', '/unidad 247'],
+  ['paros', 'Paros del turno y cómo terminaron', '/paros'],
+  ['sinreporte', 'Unidades sin reporte ahora', '/sinreporte'],
+  ['ayuda', 'Qué puede hacer el bot', ''],
+];
 
 /**
  * Supervisión de monitoreo por Telegram (grupo privado de Israel y la
@@ -62,6 +93,7 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
     private readonly dataSource: DataSource,
     private readonly config: ConfigService,
     private readonly moduleRef: ModuleRef,
+    private readonly consultas: SupervisionConsultas,
   ) {}
 
   get activo(): boolean {
@@ -89,6 +121,7 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
     busSupervision.on('paro', (e: ParoEnviadoEvento) => void this.alParo(e));
     busSupervision.on('paro-avance', (e: ParoAvanceEvento) => void this.alAvanceParo(e));
     busSupervision.on('incidente-cliente', (e: IncidenteClienteEvento) => void this.alIncidenteCliente(e));
+    void this.telegram.registrarComandos(COMANDOS.map(([command, description]) => ({ command, description })));
     this.corriendo = true;
     this.timer = setInterval(() => void this.tick(), TICK_MS);
     this.timer.unref();
@@ -281,198 +314,9 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
   // ---------- Resúmenes ----------
 
   async resumen(desde: Date, hasta: Date, titulo: string): Promise<string> {
-    const d = fechaPared(desde);
-    const a = fechaPared(hasta);
-    const recibidas = (await this.dataSource.query(
-      `SELECT Estado AS estado, COUNT(*) AS n FROM (
-         SELECT Estado, LAG(Estado) OVER (PARTITION BY Imei ORDER BY FechaHora, Id) AS previo
-           FROM Posiciones WHERE FechaHora >= ? AND FechaHora < ?) t
-        WHERE Estado IN (${ESTADOS_SUPERVISADOS.join(',')}) AND (previo IS NULL OR previo <> Estado)
-        GROUP BY Estado`,
-      [d, a],
-    )) as Array<{ estado: number; n: number }>;
-    const respuestas = await this.respuestas(d, a);
-    const inc = (await this.dataSource.query(
-      `SELECT SUM(FechaInicio >= ? AND FechaInicio < ?) AS abiertos,
-              SUM(Estatus = 0 AND FechaCierre >= ? AND FechaCierre < ?) AS cerrados,
-              SUM(Estatus = 1) AS siguenAbiertos
-         FROM Incidentes`,
-      [d, a, d, a],
-    )) as Array<{ abiertos: number | null; cerrados: number | null; siguenAbiertos: number | null }>;
-    const paros = (await this.dataSource.query(
-      `SELECT Accion AS accion, COUNT(*) AS n FROM ParoMotorSolicitudes WHERE FechaCreacion >= ? AND FechaCreacion < ? GROUP BY Accion`,
-      [d, a],
-    ).catch(() => [])) as Array<{ accion: string; n: number }>;
-    const [sinRep] = (await this.dataSource.query(
-      'SELECT COUNT(*) AS n FROM SinReporteEpisodios WHERE Abierto = 1',
-    ).catch(() => [{ n: null }])) as Array<{ n: number | null }>;
-
-    const totalRec = recibidas.reduce((s, r) => s + Number(r.n), 0);
-    const detalleRec = recibidas
-      .sort((x, y) => Number(y.n) - Number(x.n))
-      .map((r) => `${h(ETIQUETAS_ESTADO_POSICION[Number(r.estado)] ?? `Estado ${r.estado}`)} ${r.n}`)
-      .join(' · ');
-    const ops = porOperador(respuestas);
-    const sinAtender = this.pendientes.filter((p) => venceSinAtender(p.inicio, hasta, this.minutosSinAtender()));
-    const incidentes = await this.detalleIncidentes(d, a);
-    const servicios = await this.servicios(d, a, hasta);
-    const lineas = [
-      titulo,
-      '',
-      `<b>Alertas:</b> ${totalRec} recibidas${detalleRec ? ` (${detalleRec})` : ''}`,
-      `<b>Atendidas:</b> ${respuestas.length}`,
-      `<b>Sin atender ahora:</b> ${sinAtender.length}` + (sinAtender.length ? ` — ${sinAtender.slice(0, 5).map((p) => h(p.label)).join(', ')}${sinAtender.length > 5 ? '…' : ''}` : ''),
-      '',
-      '<b>Respuesta por operador:</b>',
-      ...(ops.length ? ops.slice(0, 10).map((o) => `• ${h(o.operador)}: ${o.atendidas} · prom. ${h(duracion(o.promedioMin))}`) : ['• Sin atenciones registradas']),
-      '',
-      `<b>Incidentes:</b> ${Number(inc[0]?.abiertos ?? 0)} abiertos · ${Number(inc[0]?.cerrados ?? 0)} cerrados · ${Number(inc[0]?.siguenAbiertos ?? 0)} siguen abiertos`,
-      ...incidentes,
-      '',
-      ...servicios,
-      '',
-      `<b>Paros:</b> ${paros.length ? paros.map((p) => `${p.accion === 'activar' ? 'activados' : 'quitados'} ${p.n}`).join(' · ') : 'ninguno'}`,
-      `<b>Unidades sin reporte ahora:</b> ${sinRep?.n ?? '—'}`,
-    ];
-    return lineas.join('\n');
-  }
-
-  /**
-   * Atenciones del periodo con su tiempo de respuesta: Enterado (desde el
-   * inicio del episodio) y cierre de incidente de alerta (desde que se abrió
-   * hasta la primera acción registrada, o el cierre).
-   */
-  async respuestas(desde: string, hasta: string, operador?: string): Promise<Respuesta[]> {
-    const filtro = operador ? `AND CONCAT_WS(' ', u.Nombre, u.ApellidoPaterno) LIKE ?` : '';
-    const like = operador ? [`%${operador}%`] : [];
-    const enterados = (await this.dataSource.query(
-      `SELECT NULLIF(CONCAT_WS(' ', u.Nombre, u.ApellidoPaterno), '') AS operador,
-              TIMESTAMPDIFF(SECOND, p.FechaHora, r.Fecha) / 60 AS minutos
-         FROM AlertasRevisadas r
-         JOIN Posiciones p ON p.Id = r.IdPosicionInicio
-         LEFT JOIN Usuarios u ON u.Id = r.IdUsuario
-        WHERE r.Fecha >= ? AND r.Fecha < ? ${filtro}`,
-      [desde, hasta, ...like],
-    ).catch(() => [])) as Array<{ operador: string | null; minutos: number }>;
-    const incidentes = (await this.dataSource.query(
-      `SELECT NULLIF(CONCAT_WS(' ', u.Nombre, u.ApellidoPaterno), '') AS operador,
-              TIMESTAMPDIFF(SECOND, i.FechaInicio, COALESCE(s.FechaHora, i.FechaCierre)) / 60 AS minutos
-         FROM Incidentes i
-         LEFT JOIN SeguimientoIncidentes s ON s.Id = (${SQL_PRIMERA_ACCION})
-         LEFT JOIN Usuarios u ON u.Id = s.IdUsuario
-        WHERE i.Estatus = 0 AND i.FechaCierre >= ? AND i.FechaCierre < ?
-          AND JSON_EXTRACT(i.DatosOrigen, '$.alerta') IS NULL ${filtro}`,
-      [desde, hasta, ...like],
-    ).catch(() => [])) as Array<{ operador: string | null; minutos: number }>;
-    return [...enterados, ...incidentes].map((r) => ({ operador: r.operador, minutos: Number(r.minutos) }));
-  }
-
-  /**
-   * Incidentes abiertos o cerrados en el periodo: unidad, cliente, tipo,
-   * quién respondió primero (sin contar la nota automática), quién cerró y
-   * el resultado final.
-   */
-  async detalleIncidentes(desde: string, hasta: string): Promise<string[]> {
-    const filas = (await this.dataSource.query(
-      `SELECT i.Id AS id, i.FechaInicio AS inicio, i.FechaCierre AS cierre, i.Estatus AS estatus,
-              i.Descripcion AS descripcion, c.Nombre AS cliente,
-              CAST(JSON_EXTRACT(i.DatosOrigen, '$.estado') AS SIGNED) AS estado,
-              JSON_UNQUOTE(JSON_EXTRACT(i.DatosOrigen, '$.imei')) AS imei,
-              s1.FechaHora AS primera, NULLIF(CONCAT_WS(' ', u1.Nombre, u1.ApellidoPaterno), '') AS respondio,
-              NULLIF(CONCAT_WS(' ', uc.Nombre, uc.ApellidoPaterno), '') AS cerro,
-              (SELECT sr.Actividad FROM SeguimientoIncidentes sr
-                WHERE sr.IdIncidente = i.Id AND sr.Medio = 'Resultado final' ORDER BY sr.Id DESC LIMIT 1) AS resultado
-         FROM Incidentes i
-         LEFT JOIN Clientes c ON c.Id = i.IdCliente
-         LEFT JOIN SeguimientoIncidentes s1 ON s1.Id = (${SQL_PRIMERA_ACCION})
-         LEFT JOIN Usuarios u1 ON u1.Id = s1.IdUsuario
-         LEFT JOIN SeguimientoIncidentes sc ON sc.Id = (SELECT MAX(s3.Id) FROM SeguimientoIncidentes s3
-                                                         WHERE s3.IdIncidente = i.Id AND s3.Medio = 'Cierre')
-         LEFT JOIN Usuarios uc ON uc.Id = sc.IdUsuario
-        WHERE (i.FechaInicio >= ? AND i.FechaInicio < ?) OR (i.FechaCierre >= ? AND i.FechaCierre < ?)
-        ORDER BY i.Id`,
-      [desde, hasta, desde, hasta],
-    ).catch(() => [])) as Array<{
-      id: number; inicio: Date; cierre: Date | null; estatus: number; descripcion: string | null; cliente: string | null;
-      estado: number | null; imei: string | null; primera: Date | null; respondio: string | null; cerro: string | null; resultado: string | null;
-    }>;
-    const max = 12;
-    const lineas: string[] = [];
-    for (const f of filas.slice(0, max)) {
-      const unidad = f.imei ? await this.etiquetaPorImei(f.imei) : null;
-      const tipo = f.estado != null ? (ETIQUETAS_ESTADO_POSICION[Number(f.estado)] ?? null) : null;
-      const cab = [unidad ? `<b>${h(unidad)}</b>` : null, f.cliente ? h(f.cliente) : null, tipo ? h(tipo) : null].filter(Boolean).join(' · ');
-      const inicio = new Date(f.inicio);
-      const resp = f.primera
-        ? `respuesta ${h(duracion((new Date(f.primera).getTime() - inicio.getTime()) / 60_000))}${f.respondio ? ` (${h(f.respondio)})` : ''}`
-        : 'sin acciones registradas';
-      const fin = f.cierre
-        ? `cerró ${horaCorta(f.cierre)}${f.cerro ? ` (${h(f.cerro)})` : ''} · duró ${h(duracion((new Date(f.cierre).getTime() - inicio.getTime()) / 60_000))}`
-        : 'sigue abierto';
-      const res = f.resultado ? `\n   Resultado: ${h(f.resultado.slice(0, 120))}` : !tipo && f.descripcion ? `\n   ${h(f.descripcion.slice(0, 120))}` : '';
-      lineas.push(`• #${f.id} ${cab || 'Sin unidad'}\n   Abrió ${horaCorta(inicio)} · ${resp} · ${fin}${res}`);
-    }
-    if (filas.length > max) lineas.push(`…y ${filas.length - max} más`);
-    return lineas;
-  }
-
-  /**
-   * Servicios de campo (OrdenesServicio): programados en el periodo, cerrados,
-   * no cumplidos con su motivo, cancelados, atrasados y por técnico.
-   */
-  async servicios(desde: string, hasta: string, ahora: Date): Promise<string[]> {
-    const filas = (await this.dataSource.query(
-      `SELECT o.Id AS id, o.Folio AS folio, o.TipoServicio AS tipo, o.Estatus AS estatus, o.Cita AS cita,
-              o.FechaInicio AS inicio, o.FechaCierre AS cierre, o.FechaActualizacion AS actualizada,
-              c.Nombre AS cliente, m.Nombre AS motivo,
-              NULLIF(CONCAT_WS(' ', u.Nombre, u.ApellidoPaterno), '') AS tecnico
-         FROM OrdenesServicio o
-         LEFT JOIN Clientes c ON c.Id = o.IdCliente
-         LEFT JOIN Usuarios u ON u.Id = o.IdTecnico
-         LEFT JOIN CatMotivosOrdenServicio m ON m.Clave = o.ClaveMotivo
-        WHERE (o.Cita >= ? AND o.Cita < ?)
-           OR (o.FechaCierre >= ? AND o.FechaCierre < ?)
-           OR (o.Estatus IN ('no_cumplida','cancelada') AND o.FechaActualizacion >= ? AND o.FechaActualizacion < ?)
-           OR (o.Estatus IN ('programada','borrador') AND o.Cita < ?)`,
-      [desde, hasta, desde, hasta, desde, hasta, hasta],
-    ).catch(() => [])) as Array<{
-      id: number; folio: string | null; tipo: string; estatus: string; cita: Date | null; inicio: Date | null; cierre: Date | null;
-      actualizada: Date; cliente: string | null; motivo: string | null; tecnico: string | null;
-    }>;
-    if (!filas.length) return ['<b>Servicios de campo:</b> ninguno programado ni cerrado'];
-    const enRango = (x: Date | null) => x != null && fechaPared(new Date(x)) >= desde && fechaPared(new Date(x)) < hasta;
-    const programados = filas.filter((f) => enRango(f.cita)).length;
-    const cerrados = filas.filter((f) => f.estatus === 'cerrada' && enRango(f.cierre));
-    const noCumplidos = filas.filter((f) => f.estatus === 'no_cumplida' && enRango(f.actualizada));
-    const cancelados = filas.filter((f) => f.estatus === 'cancelada' && enRango(f.actualizada));
-    const enCurso = filas.filter((f) => f.estatus === 'borrador');
-    const atrasados = filas.filter((f) => f.estatus === 'programada' && f.cita && new Date(f.cita).getTime() < ahora.getTime());
-    const nombre = (f: (typeof filas)[number]) => `${h(f.folio ?? `#${f.id}`)} ${h(TIPO_SERVICIO[f.tipo] ?? f.tipo)}${f.cliente ? ` · ${h(f.cliente)}` : ''}`;
-    const lineas = [
-      `<b>Servicios de campo:</b> ${programados} programados · ${cerrados.length} cerrados · ${noCumplidos.length} no cumplidos · ${cancelados.length} cancelados · ${enCurso.length} en curso`,
-    ];
-    for (const f of noCumplidos.slice(0, 5)) lineas.push(`• ❌ ${nombre(f)} — ${h(f.motivo ?? 'sin motivo')}${f.tecnico ? ` (${h(f.tecnico)})` : ''}`);
-    for (const f of atrasados.slice(0, 5)) {
-      lineas.push(`• ⏰ ${nombre(f)} — cita ${fechaCorta(f.cita)} sin iniciar${f.tecnico ? ` (${h(f.tecnico)})` : ''}`);
-    }
-    const porTec = new Map<string, { n: number; suma: number; conTiempo: number }>();
-    for (const f of cerrados) {
-      const k = f.tecnico ?? 'Sin técnico';
-      const a = porTec.get(k) ?? { n: 0, suma: 0, conTiempo: 0 };
-      a.n += 1;
-      if (f.inicio && f.cierre) {
-        a.suma += (new Date(f.cierre).getTime() - new Date(f.inicio).getTime()) / 60_000;
-        a.conTiempo += 1;
-      }
-      porTec.set(k, a);
-    }
-    if (porTec.size) {
-      lineas.push('<i>Cerrados por técnico:</i>');
-      for (const [t, a] of [...porTec.entries()].sort((x, y) => y[1].n - x[1].n)) {
-        lineas.push(`• ${h(t)}: ${a.n}${a.conTiempo ? ` · prom. en sitio ${h(duracion(a.suma / a.conTiempo))}` : ''}`);
-      }
-    }
-    return lineas;
+    const r = await this.consultas.resumen({ desde, hasta, nombre: titulo });
+    const sinAtender = this.pendientes.filter((p) => venceSinAtender(p.inicio, hasta, this.minutosSinAtender())).map((p) => p.label);
+    return fmtResumen(r, titulo, sinAtender);
   }
 
   // ---------- Comandos ----------
@@ -515,26 +359,88 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
           return;
         }
         const t = turnoDe(ahora);
-        const turno = porOperador(await this.respuestas(fechaPared(t.inicio), fechaPared(ahora), arg));
-        const dia = porOperador(await this.respuestas(fechaPared(new Date(ahora.getTime() - 86_400_000)), fechaPared(ahora), arg));
-        const fmt = (xs: ReturnType<typeof porOperador>) =>
-          xs.length ? xs.map((o) => `• ${h(o.operador)}: ${o.atendidas} · prom. ${h(duracion(o.promedioMin))}`).join('\n') : '• Sin atenciones';
-        await this.telegram.enviar(`👤 <b>Operador «${h(arg)}»</b>\n<b>Turno en curso:</b>\n${fmt(turno)}\n<b>Últimas 24 h:</b>\n${fmt(dia)}`);
+        const turno = porOperador(await this.consultas.respuestas({ desde: t.inicio, hasta: ahora, nombre: '' }, arg));
+        const dia = porOperador(await this.consultas.respuestas({ desde: new Date(ahora.getTime() - 86_400_000), hasta: ahora, nombre: '' }, arg));
+        await this.telegram.enviar(fmtOperador(arg, turno, dia));
+        return;
+      }
+      case 'incidente': {
+        const id = Number(arg.replace(/^#/, ''));
+        await this.telegram.enviar(
+          Number.isInteger(id) && id > 0 ? fmtIncidente(await this.consultas.incidente(id), id) : 'Escribe el número: <code>/incidente 172</code>',
+        );
+        return;
+      }
+      case 'alertas': {
+        const p = periodoDeComando(arg, ahora);
+        await this.telegram.enviar(fmtAlertas(await this.consultas.alertas(p), p.nombre));
+        return;
+      }
+      case 'servicios': {
+        const p = periodoDeComando(arg, ahora);
+        await this.telegram.enviar(fmtServicios(await this.consultas.servicios(p), p.nombre));
+        return;
+      }
+      case 'paros': {
+        const p = periodoDeComando(arg, ahora);
+        await this.telegram.enviar(fmtParos(await this.consultas.paros(p), p.nombre));
+        return;
+      }
+      case 'sinreporte':
+        await this.telegram.enviar(fmtSinReporte(await this.consultas.sinReporte()));
+        return;
+      case 'tecnico':
+      case 'técnico': {
+        const p = periodoDeComando(arg, ahora);
+        if (p.texto.length < 2) {
+          await this.telegram.enviar('Escribe parte del nombre: <code>/tecnico Juan</code>');
+          return;
+        }
+        const semana = { desde: new Date(p.hasta.getTime() - 7 * 86_400_000), hasta: p.hasta, nombre: 'últimos 7 días' };
+        const [enPeriodo, enSemana] = await Promise.all([
+          this.consultas.servicios(p, { tecnico: p.texto }),
+          this.consultas.servicios(semana, { tecnico: p.texto }),
+        ]);
+        await this.telegram.enviar(fmtTecnico(p.texto, p.nombre, enPeriodo, enSemana));
+        return;
+      }
+      case 'unidad': {
+        const p = periodoDeComando(arg, ahora);
+        if (p.texto.length < 2) {
+          await this.telegram.enviar('Escribe la unidad: <code>/unidad 247</code>');
+          return;
+        }
+        const encontradas = await this.consultas.buscarUnidades(p.texto);
+        const exactas = encontradas.filter((u) => u.unidad.toLowerCase() === p.texto.toLowerCase());
+        const una = exactas.length === 1 ? exactas[0] : encontradas.length === 1 ? encontradas[0] : null;
+        const detalle = una ? await this.consultas.unidad(una.idInstalacion, p) : null;
+        await this.telegram.enviar(detalle ? fmtUnidad(detalle, p.nombre) : fmtCoincidencias(p.texto, encontradas));
         return;
       }
       case 'ayuda':
+      case 'help':
       case 'start':
-        await this.telegram.enviar(
-          '🤖 <b>Supervisión de monitoreo</b>\n' +
-            '/pendientes — alertas sin atender ahora\n' +
-            '/turno — resumen del turno en curso\n' +
-            '/operador &lt;nombre&gt; — atenciones y tiempo de respuesta\n' +
-            `Avisos automáticos: alerta sin atender a los ${this.minutosSinAtender()} min, paros, incidentes de clientes, incidentes de más de 24 h y cierre de turno a las 07:30 y 19:30.`,
-        );
+        await this.telegram.enviar(this.ayuda());
         return;
       default:
         return;
     }
+  }
+
+  private ayuda(): string {
+    return [
+      '🤖 <b>Supervisión de la operación</b>',
+      'Monitoreo y servicios de campo de Next. Solo consulta, no cambia nada.',
+      '',
+      '<b>Comandos</b> (sin nada = turno en curso; agrega <code>anterior</code> para el turno anterior):',
+      ...COMANDOS.map(([c, d, ej]) => `/${c} — ${h(d)}${ej ? `\n   <code>${h(ej)}</code>` : ''}`),
+      '',
+      '<b>Avisos automáticos:</b>',
+      `• Alerta crítica sin atender a los ${this.minutosSinAtender()} min`,
+      '• Paros de motor: quién, motivo y si el equipo lo confirmó',
+      '• Incidentes abiertos por un cliente y los que llevan más de 24 h',
+      '• Cierre de turno a las 07:30 y a las 19:30',
+    ].join('\n');
   }
 
   // ---------- Apoyo ----------
@@ -576,30 +482,3 @@ export class SupervisionService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
-/**
- * Primera acción humana de un incidente: la nota «Alerta automática» que el
- * sistema agrega al abrirlo no tiene usuario y no cuenta como respuesta.
- */
-const SQL_PRIMERA_ACCION = `SELECT MIN(s2.Id) FROM SeguimientoIncidentes s2
-   WHERE s2.IdIncidente = i.Id AND s2.IdUsuario IS NOT NULL AND COALESCE(s2.Medio, '') <> 'Alerta automática'`;
-
-const TIPO_SERVICIO: Record<string, string> = {
-  instalacion: 'Instalación',
-  desinstalacion: 'Desinstalación',
-  c_equipo: 'Cambio de equipo',
-  c_sim: 'Cambio de SIM',
-  revision: 'Revisión',
-};
-
-/** Mismo nombre que la app y las notificaciones: económico, placa, persona, eco del equipo. */
-const SQL_ETIQUETA = `COALESCE(NULLIF(v.NumeroEconomico, ''), NULLIF(v.Placa, ''), NULLIF(per.Nombre, ''), NULLIF(d.Eco, ''), NULLIF(a.Nombre, ''), p.Nombre)`;
-const JOINS_ETIQUETA = `
-  LEFT JOIN Vehiculos v ON v.IdProducto = i.IdProducto AND v.IdCliente = i.IdCliente
-  LEFT JOIN Personas per ON per.IdProducto = i.IdProducto AND per.IdCliente = i.IdCliente
-  LEFT JOIN Activos a ON a.IdProducto = i.IdProducto AND a.IdCliente = i.IdCliente`;
-
-export function nombreAlerta(estado: number, idEvento: number | null): string {
-  const base = ETIQUETAS_ESTADO_POSICION[estado] ?? `Estado ${estado}`;
-  const ev = idEvento != null ? nombreCatEvento(idEvento) : null;
-  return ev && ev !== base ? `${base} (${ev})` : base;
-}

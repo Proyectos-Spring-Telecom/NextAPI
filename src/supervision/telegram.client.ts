@@ -53,6 +53,19 @@ export class TelegramClient {
     }
   }
 
+  /** Menú de «/» del grupo (solo en este chat). Nunca lanza. */
+  async registrarComandos(comandos: Array<{ command: string; description: string }>): Promise<boolean> {
+    if (!this.configurado) return false;
+    try {
+      const r = await this.llamar('setMyCommands', { commands: comandos, scope: { type: 'chat', chat_id: Number(this.chatId) } });
+      if (!r.ok) this.logger.warn(`Telegram rechazó el menú de comandos: ${r.error_code ?? ''} ${r.description ?? ''}`);
+      return r.ok;
+    } catch (e) {
+      this.logger.warn(`No se pudo registrar el menú de comandos: ${(e as Error)?.message}`);
+      return false;
+    }
+  }
+
   /** Long polling de comandos. */
   async actualizaciones(offset: number, timeoutS = 50): Promise<TelegramUpdate[]> {
     try {
