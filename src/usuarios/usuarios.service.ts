@@ -5,6 +5,7 @@ import {
   Injectable,
   InternalServerErrorException,
   NotFoundException,
+  ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, ObjectLiteral, Repository } from 'typeorm';
@@ -17,6 +18,7 @@ import {
   ApiResponseCommon,
   EstatusEnumBitcora,
 } from 'src/common/ApiResponse';
+import { assertPuedeCambiarCorreo, htmlAvisoCambioCorreo } from './usuario-correo.util';
 import { BitacoraLoggerService } from 'src/bitacora/bitacora.service';
 import { ClientesService } from 'src/clientes/clientes.service';
 import { UsuariosPermisos } from 'src/entities/UsuariosPermisos';
@@ -1520,6 +1522,79 @@ ORDER BY u.Id DESC`,
       }
       throw new InternalServerErrorException({
         message: 'No se pudo actualizar el estatus del usuario.',
+        error: (error as Error)?.message,
+      });
+    }
+  }
+
+  /** Cambia el correo (= UserName, el acceso) de un usuario. Solo SA, Dev y Admin. */
+  async updateUsuarioCorreo(id: number, correo: string, actor: UsuarioAlcance): Promise<ApiCrudResponse> {
+    const idUser = Number(actor.userId);
+    const nuevo = String(correo ?? '').trim().toLowerCase();
+    let anterior: string | undefined;
+    try {
+      assertPuedeCambiarCorreo(actor.rol);
+      const usuario = await this.usuarioRepository.findOne({ where: { id } });
+      if (!usuario) {
+        throw new NotFoundException(`No se encontró un usuario con ID: ${id}.`);
+      }
+      await this.tenantFilter.assertClienteVisible(actor, Number(usuario.idCliente), 'Usuario');
+      assertJerarquiaUsuarioDestino(actor.rol, Number(usuario.idRol));
+      anterior = usuario.userName;
+      if (String(anterior ?? '').trim().toLowerCase() === nuevo) {
+        throw new BadRequestException('El correo nuevo es igual al actual.');
+      }
+      const ocupado = await this.usuarioRepository.findOne({ where: { userName: nuevo } });
+      if (ocupado && Number(ocupado.id) !== Number(id)) {
+        throw new ConflictException('Ese correo ya lo usa otro usuario.');
+      }
+
+      await this.usuarioRepository.update(id, { userName: nuevo });
+      // Las sesiones abiertas se cierran: vuelve a entrar con el correo nuevo.
+      await this.authService.revokeAllRefreshSessionsForUser(id);
+
+      await this.bitacoraLogger.logToBitacora(
+        'Usuarios',
+        `Se cambió el correo del usuario ${usuario.nombre} con ID: ${id}.`,
+        'UPDATE',
+        { id, correoAnterior: anterior, correoNuevo: nuevo },
+        idUser,
+        EnumModulos.USUARIOS,
+        EstatusEnumBitcora.SUCCESS,
+      );
+
+      const nombre = `${usuario.nombre ?? ''} ${usuario.apellidoPaterno ?? ''}`.trim();
+      const avisos = await Promise.allSettled([
+        this.emailService.enviar({ para: [nuevo], asunto: 'Tu correo de acceso a Next cambió', html: htmlAvisoCambioCorreo(nombre, String(anterior), nuevo, false) }),
+        ...(anterior && anterior.includes('@')
+          ? [this.emailService.enviar({ para: [anterior], asunto: 'Tu correo de acceso a Next cambió', html: htmlAvisoCambioCorreo(nombre, anterior, nuevo, true) })]
+          : []),
+      ]);
+      const avisoEnviado = avisos.every((a) => a.status === 'fulfilled');
+
+      return {
+        status: 'success',
+        message: avisoEnviado
+          ? 'El correo del usuario se actualizó y se le avisó.'
+          : 'El correo del usuario se actualizó, pero no se pudo enviar el aviso por correo.',
+        data: { id, nombre, correoAnterior: anterior, correo: nuevo, avisoEnviado },
+      } as ApiCrudResponse;
+    } catch (error) {
+      await this.bitacoraLogger.logToBitacora(
+        'Usuarios',
+        `No se pudo cambiar el correo del usuario con ID: ${id}.`,
+        'UPDATE',
+        { id, correoAnterior: anterior, correoNuevo: nuevo },
+        idUser,
+        EnumModulos.USUARIOS,
+        EstatusEnumBitcora.ERROR,
+        (error as Error)?.message,
+      );
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      throw new InternalServerErrorException({
+        message: 'No se pudo actualizar el correo del usuario.',
         error: (error as Error)?.message,
       });
     }

@@ -27,6 +27,7 @@ import { UsuarioAlcance } from 'src/common/tenant-filter/tenant-filter.service';
 import { CreateUsuarioDto } from './dto/create-usuario.dto';
 import { CreateUsuarioResponseDto } from './dto/create-usuario-response.dto';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
+import { UpdateUsuarioCorreoDto } from './dto/update-usuario-correo.dto';
 import { UpdateUsuarioContrasena } from './dto/update-usuario-contrasena.dto';
 import { ResetUsuarioContrasenaDto } from './dto/reset-usuario-contrasena.dto';
 import { UpdateMiPinDto } from './dto/update-mi-pin.dto';
@@ -411,6 +412,33 @@ export class UsuariosController {
     @Request() req,
   ): Promise<ApiCrudResponse> {
     return await this.usuariosService.updateUsuarioEstatus(id, this.actor(req));
+  }
+
+  @Patch('correo/:id')
+  @Roles(EnumRoles.SA, EnumRoles.DEV, EnumRoles.ADMIN)
+  @ApiOperation({
+    summary: 'Cambiar el correo (usuario de acceso)',
+    description: [
+      'El correo es el `UserName` con el que la persona entra a Next; PATCH /usuarios/:id no lo cambia.',
+      'Solo **SA (1)**, **Dev (2)** y **Admin (3)** (si no, 403). El usuario debe estar en su alcance de clientes (404) y no tener un rol de mayor jerarquía (403).',
+      'Se guarda en minúsculas y sin espacios; no puede ser igual al actual (400) ni usarlo otro usuario (409).',
+      'Cierra las sesiones abiertas del usuario (vuelve a entrar con el correo nuevo y la misma contraseña), lo registra en la bitácora con el correo anterior y el nuevo, y avisa a ambos correos.',
+      'Si el aviso no sale, el cambio queda igual y la respuesta trae `avisoEnviado: false`.',
+    ].join(' '),
+  })
+  @ApiParam({ name: 'id', type: 'number', description: 'ID del usuario', example: 1 })
+  @ApiBody({ type: UpdateUsuarioCorreoDto })
+  @ApiResponse({ status: 200, description: 'Correo actualizado' })
+  @ApiResponse({ status: 400, description: 'Correo inválido o igual al actual' })
+  @ApiResponse({ status: 403, description: 'Rol sin permiso o usuario de mayor jerarquía' })
+  @ApiResponse({ status: 404, description: 'Usuario no encontrado o fuera de tu alcance' })
+  @ApiResponse({ status: 409, description: 'El correo ya lo usa otro usuario' })
+  async changeUsuarioCorreo(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateUsuarioCorreoDto,
+    @Request() req,
+  ): Promise<ApiCrudResponse> {
+    return await this.usuariosService.updateUsuarioCorreo(id, dto.correo, this.actor(req));
   }
 
   @Patch('actualizar/contrasena')
