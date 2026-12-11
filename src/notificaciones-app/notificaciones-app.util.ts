@@ -15,7 +15,9 @@ export type TipoNotificacion =
   | 'exceso.velocidad'
   | 'ignicion.on'
   | 'ignicion.off'
-  | 'alarma.panel';
+  | 'alarma.panel'
+  /** Panel sin armar a tiempo o desarmado antes de hora: solo a monitoreo, prioridad normal (Israel, 10/12/2026). */
+  | 'panel.fuera-horario';
 
 export type EstadoIgnicion = { estado: number | null; ignicion: number | null };
 
@@ -84,8 +86,13 @@ export const COLA_PUSH = 'telemetry.notificaciones.push';
  * (pánico y alertas de IA urgentes), no encendidos, detenidos ni velocidad, que
  * serían cientos al día (Israel, 6/12/2026).
  */
+/** Avisos que solo van a monitoreo (4 y 5), nunca al cliente (6) ni a los asignados (9). */
+export function soloMonitoreo(type: string): boolean {
+  return type === 'panel.fuera-horario';
+}
+
 export function avisaAMonitoreo(aviso: { type: string; data?: Record<string, unknown> | null }): boolean {
-  if (aviso.type === 'alerta.primaria') return true;
+  if (aviso.type === 'alerta.primaria' || aviso.type === 'panel.fuera-horario') return true;
   // Paneles: a monitoreo solo el pánico (las intrusiones las trabaja en la consola).
   if (aviso.type === 'alarma.panel') return aviso.data?.tipoEvento === 'panico' || aviso.data?.tipoEvento === 'panico_asalto';
   return aviso.type === 'alerta.ia' && aviso.data?.nivel === 'urgente';

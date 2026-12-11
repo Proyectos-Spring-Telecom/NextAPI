@@ -31,7 +31,7 @@ import { nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
 import { sqlHorarioPanel } from './panel-horario.util';
 
 export const SQL_PANELES_BASE = `
-SELECT p.IdDispositivo, p.CuentaSia, p.Nombre, d.IdCliente, p.UltimoHeartbeat, p.Estatus,
+SELECT p.IdDispositivo, p.CuentaSia, p.Nombre, d.IdCliente, p.UltimoHeartbeat, p.Estatus, inst.Id AS IdInstalacion,
        c.Id AS ClienteId, c.Nombre AS ClienteNombre,
        c.ApellidoPaterno AS ClienteApellidoPaterno,
        c.ApellidoMaterno AS ClienteApellidoMaterno,

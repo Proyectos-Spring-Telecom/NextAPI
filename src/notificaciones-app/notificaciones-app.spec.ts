@@ -1,6 +1,6 @@
 jest.mock('src/messaging/core/rabbitmq.connection.service', () => ({ RabbitMqConnectionService: class {} }));
 jest.mock('src/monitoreo/monitoreo.gateway', () => ({ MonitoreoGateway: class {} }));
-import { avisaAMonitoreo } from './notificaciones-app.util';
+import { avisaAMonitoreo, soloMonitoreo } from './notificaciones-app.util';
 import { NotificacionesAppService } from './notificaciones-app.service';
 import { alertaIaNotificable, kindDeProducto, transicionesNotificables } from './notificaciones-app.util';
 import { clasificarEventoIa } from '../monitoreo/eventos-ia.util';
@@ -130,5 +130,13 @@ describe('avisaAMonitoreo', () => {
     for (const type of ['ignicion.on', 'ignicion.off', 'detenido.30', 'exceso.velocidad', 'geocerca.salida']) {
       expect(avisaAMonitoreo({ type })).toBe(false);
     }
+  });
+});
+
+describe('panel fuera de horario', () => {
+  it('va solo a monitoreo', () => {
+    expect(soloMonitoreo('panel.fuera-horario')).toBe(true);
+    expect(avisaAMonitoreo({ type: 'panel.fuera-horario' })).toBe(true);
+    expect(soloMonitoreo('alarma.panel')).toBe(false);
   });
 });

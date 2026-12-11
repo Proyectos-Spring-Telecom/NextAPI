@@ -6,7 +6,7 @@ import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { RabbitMqConnectionService } from 'src/messaging/core/rabbitmq.connection.service';
 import { MonitoreoGateway } from 'src/monitoreo/monitoreo.gateway';
-import { kindDeProducto, TipoNotificacion } from './notificaciones-app.util';
+import { kindDeProducto, soloMonitoreo, TipoNotificacion } from './notificaciones-app.util';
 
 export type AvisoNotificacion = {
   type: TipoNotificacion;
@@ -15,6 +15,8 @@ export type AvisoNotificacion = {
   imei?: string | null;
   position?: { lat: number | null; lng: number | null; velocidad?: number | null } | null;
   data?: Record<string, unknown>;
+  /** Id estable del aviso (p. ej. por transición) para que push y socket se dedupliquen; si no viene, UUID. */
+  eventId?: string;
 };
 
 type Contexto = {
@@ -57,10 +59,12 @@ export class NotificacionesAppService {
       if (!ctx) return false;
       const kind = kindDeProducto(ctx.idTipoProducto);
       if (!kind) return false;
-      const recipients = await this.destinatarios(ctx, avisaAMonitoreo(aviso));
+      const recipients = soloMonitoreo(aviso.type)
+        ? await this.monitoreo()
+        : await this.destinatarios(ctx, avisaAMonitoreo(aviso));
       if (!recipients.length) return false;
       const evento = {
-        eventId: randomUUID(),
+        eventId: aviso.eventId ?? randomUUID(),
         occurredAt: new Date().toISOString(),
         type: aviso.type,
         recipients,
@@ -75,7 +79,7 @@ export class NotificacionesAppService {
         deepLink:
           aviso.type === 'alerta.ia'
             ? `/camara/${ctx.idInstalacion}?tab=alertas`
-            : aviso.type === 'alarma.panel'
+            : aviso.type === 'alarma.panel' || aviso.type === 'panel.fuera-horario'
               ? `/panel/${ctx.idInstalacion}`
               : `/vehicle/${ctx.idInstalacion}`,
         position: aviso.position ?? null,
@@ -151,6 +155,14 @@ export class NotificacionesAppService {
       codigoTipoDispositivo: fila.codigo != null ? String(fila.codigo) : null,
       label: fila.label != null ? String(fila.label) : null,
     };
+  }
+
+  /** Monitoreo activo (roles 4 y 5). */
+  private async monitoreo(): Promise<number[]> {
+    const filas: Array<{ id: string | number }> = await this.dataSource.query(
+      'SELECT Id AS id FROM Usuarios WHERE Estatus = 1 AND IdRol IN (4, 5)',
+    );
+    return filas.map((f) => Number(f.id));
   }
 
   /** Usuarios 6 (cliente de la instalación o sus padres) y 9 (asignados), activos; y monitoreo (4, 5) en los críticos. */

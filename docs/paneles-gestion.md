@@ -127,7 +127,9 @@ Cada fila del horario es una **ventana**: empieza el día `dia` a `horaArmado` y
 `fueraDeHorario` se calcula al leer el panel (siempre al día). Además, cada minuto NextAPI revisa los paneles con horario y, cuando uno **entra o sale** de fuera de horario:
 
 - emite en el socket `/alarmas`, sala del panel, `panel:fuera-horario` → `{ idPanel, fueraDeHorario }` (`null` = ya está bien);
-- al **entrar**, avisa al grupo de supervisión de Telegram (lugar, cliente, hora, quién desarmó y el horario). No abre incidente ni manda push al cliente.
+- al **entrar**, avisa al grupo de supervisión de Telegram (lugar, cliente, hora, quién desarmó y el horario);
+- al **entrar**, push `panel.fuera-horario` (motor: preferencia `panel_schedule`) **solo a monitoreo (roles 4 y 5)**, prioridad normal y sin sonido de alarma: `eventId` = `fh:<idPanel>:<desde>` (el mismo en socket y push), `deepLink` = `/panel/<idInstalacion>`, `data` = `{ noArmado, tipo, horaArmado, horaDesarmado, desde, toleranciaMin, inmueble }`. Al volver a horario no hay push, solo el socket.
+- No abre incidente, no crea evento de alarma y no manda nada al panel (el canal SIA es de un solo sentido): nunca dispara sirena (Israel, 10/12/2026).
 
 No avisa a Telegram si el panel está sin conexión (su modo no está al día) ni repite al reiniciar NextAPI lo que empezó hace más de 30 min.
 

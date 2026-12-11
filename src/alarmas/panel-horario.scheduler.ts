@@ -1,8 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
 import { emitirSupervision, PanelHorarioEvento } from 'src/supervision/supervision.bus';
+import { NotificacionesAppService } from 'src/notificaciones-app/notificaciones-app.service';
 import { AlarmasGateway } from './alarmas.gateway';
 import { calcularOnline, nombreClientePartes } from './alarmas-mapper';
 import { SQL_PANELES_BASE } from './alarmas.service';
@@ -18,8 +19,9 @@ const hhmm = (d: Date) => `${String(d.getUTCHours()).padStart(2, '0')}:${String(
  * Horario esperado de los paneles (docs/paneles-gestion.md §6): cada minuto
  * evalúa los paneles con horario; al entrar o salir de «fuera de horario» avisa
  * en el socket `/alarmas` (`panel:fuera-horario`) y, al entrar, a la supervisión
- * de Telegram. No abre incidente ni manda push (Israel, 10/12/2026). Un panel
- * sin conexión no avisa: su estado no está al día.
+ * de Telegram y push `panel.fuera-horario` a monitoreo (4 y 5), prioridad
+ * normal. No abre incidente ni toca el panel (Israel, 10/12/2026). Al volver a
+ * horario solo el socket. Un panel sin conexión no avisa: su estado no está al día.
  */
 @Injectable()
 export class PanelHorarioScheduler implements OnModuleInit, OnModuleDestroy {
@@ -33,6 +35,7 @@ export class PanelHorarioScheduler implements OnModuleInit, OnModuleDestroy {
     private readonly ds: DataSource,
     private readonly gateway: AlarmasGateway,
     private readonly config: ConfigService,
+    @Optional() private readonly notificaciones?: NotificacionesAppService,
   ) {}
 
   onModuleInit() {
@@ -78,6 +81,23 @@ export class PanelHorarioScheduler implements OnModuleInit, OnModuleDestroy {
           armadoPorNombre: e.armadoPorNombre,
         };
         emitirSupervision('panel-horario', aviso);
+        if (f.IdInstalacion != null) {
+          const fh = e.fueraDeHorario;
+          void this.notificaciones?.publicar({
+            type: 'panel.fuera-horario',
+            idInstalacion: Number(f.IdInstalacion),
+            eventId: `fh:${id}:${fh.desde}`,
+            data: {
+              noArmado: fh.tipo === 'no_armado',
+              tipo: fh.tipo,
+              horaArmado: fh.horaArmado,
+              horaDesarmado: fh.horaDesarmado,
+              desde: fh.desde,
+              toleranciaMin: fh.toleranciaMin,
+              inmueble: aviso.inmueble,
+            },
+          });
+        }
       }
       // Se quitó el horario: deja de contar como fuera de horario.
       for (const [id, clave] of this.estado) {
