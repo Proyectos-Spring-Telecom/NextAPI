@@ -8,6 +8,8 @@ import {
   etiquetaProcedimiento,
   puedeLeer,
   tipoProcedimientoDeCodigo,
+  puedeEditar,
+  SECCIONES_PANEL,
 } from './panel-gestion.catalogos';
 import {
   PanelContactoDto,
@@ -56,7 +58,16 @@ export interface ProcedimientoPanel {
 export class PanelGestionDatos {
   constructor(private readonly ds: DataSource) {}
 
-  async configuracion(idPanel: number, rol: number) {
+  /** `ConfigPanelApp` de la instalación activa del panel (false si no tiene). */
+  async configPanelApp(idPanel: number): Promise<boolean> {
+    const [f] = await this.ds.query(
+      `SELECT ConfigPanelApp AS c FROM Instalaciones WHERE IdDispositivo = ? AND Estatus = 1 ORDER BY Id DESC LIMIT 1`,
+      [idPanel],
+    );
+    return Number(f?.c) === 1;
+  }
+
+  async configuracion(idPanel: number, rol: number, configPanelApp = false) {
     const [zonas, usuarios, sinZonas, sinUsuarios] = await Promise.all([
       this.ds.query(
         `SELECT z.Zona AS zona, z.Nombre AS nombre, z.Tipo AS tipo, z.Ubicacion AS ubicacion,
@@ -94,14 +105,27 @@ export class PanelGestionDatos {
     ]);
     return {
       idPanel,
+      configPanelApp,
+      puedeEditar: Object.fromEntries(
+        SECCIONES_PANEL.map((sec) => [sec, puedeEditar(sec, rol, configPanelApp)]),
+      ),
       zonas: (zonas as any[]).map((z) => ({ ...z, zona: Number(z.zona) })),
       usuarios: (usuarios as any[]).map((u) => ({ ...u, codigo: Number(u.codigo) })),
       contactos: puedeLeer('contactos', rol) ? await this.contactos(idPanel) : null,
-      procedimientos: puedeLeer('procedimientos', rol) ? await this.procedimientos(idPanel) : null,
+      procedimientos: puedeLeer('procedimientos', rol)
+        ? await this.procedimientos(idPanel)
+        : null,
       horario: puedeLeer('horario', rol) ? await this.horario(idPanel) : null,
       sinNombre: {
-        zonas: (sinZonas as any[]).map((z) => ({ zona: Number(z.zona), nombrePanel: limpio(z.nombrePanel), ultimoEvento: z.ultimoEvento })),
-        usuarios: (sinUsuarios as any[]).map((u) => ({ codigo: Number(u.codigo), ultimoEvento: u.ultimoEvento })),
+        zonas: (sinZonas as any[]).map((z) => ({
+          zona: Number(z.zona),
+          nombrePanel: limpio(z.nombrePanel),
+          ultimoEvento: z.ultimoEvento,
+        })),
+        usuarios: (sinUsuarios as any[]).map((u) => ({
+          codigo: Number(u.codigo),
+          ultimoEvento: u.ultimoEvento,
+        })),
       },
     };
   }
@@ -114,9 +138,21 @@ export class PanelGestionDatos {
        VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW(), 1)
        ON DUPLICATE KEY UPDATE Nombre = VALUES(Nombre), Tipo = VALUES(Tipo), Ubicacion = VALUES(Ubicacion),
                                IdUsuario = VALUES(IdUsuario), FechaActualizacion = NOW(), Estatus = 1`,
-      [idPanel, zona, dto.nombre.trim(), dto.tipo ?? null, limpio(dto.ubicacion), idUsuario],
+      [
+        idPanel,
+        zona,
+        dto.nombre.trim(),
+        dto.tipo ?? null,
+        limpio(dto.ubicacion),
+        idUsuario,
+      ],
     );
-    return { zona, nombre: dto.nombre.trim(), tipo: dto.tipo ?? null, ubicacion: limpio(dto.ubicacion) };
+    return {
+      zona,
+      nombre: dto.nombre.trim(),
+      tipo: dto.tipo ?? null,
+      ubicacion: limpio(dto.ubicacion),
+    };
   }
 
   async borrarZona(idPanel: number, zona: number, idUsuario: number): Promise<void> {
@@ -125,15 +161,32 @@ export class PanelGestionDatos {
 
   // ---------- Usuarios del teclado ----------
 
-  async guardarUsuario(idPanel: number, codigo: number, dto: PanelUsuarioDto, idUsuario: number) {
+  async guardarUsuario(
+    idPanel: number,
+    codigo: number,
+    dto: PanelUsuarioDto,
+    idUsuario: number,
+  ) {
     await this.ds.query(
       `INSERT INTO PanelUsuariosCodigo (IdPanel, Codigo, Nombre, Puesto, Telefono, IdUsuario, FechaCreacion, FechaActualizacion, Estatus)
        VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW(), 1)
        ON DUPLICATE KEY UPDATE Nombre = VALUES(Nombre), Puesto = VALUES(Puesto), Telefono = VALUES(Telefono),
                                IdUsuario = VALUES(IdUsuario), FechaActualizacion = NOW(), Estatus = 1`,
-      [idPanel, codigo, dto.nombre.trim(), limpio(dto.puesto), dto.telefono ?? null, idUsuario],
+      [
+        idPanel,
+        codigo,
+        dto.nombre.trim(),
+        limpio(dto.puesto),
+        dto.telefono ?? null,
+        idUsuario,
+      ],
     );
-    return { codigo, nombre: dto.nombre.trim(), puesto: limpio(dto.puesto), telefono: dto.telefono ?? null };
+    return {
+      codigo,
+      nombre: dto.nombre.trim(),
+      puesto: limpio(dto.puesto),
+      telefono: dto.telefono ?? null,
+    };
   }
 
   async borrarUsuario(idPanel: number, codigo: number, idUsuario: number): Promise<void> {
@@ -149,10 +202,18 @@ export class PanelGestionDatos {
          FROM PanelContactos WHERE IdPanel = ? AND Estatus = 1 ORDER BY Orden, Id`,
       [idPanel],
     );
-    return (rows as any[]).map((c) => ({ ...c, id: Number(c.id), orden: Number(c.orden) }));
+    return (rows as any[]).map((c) => ({
+      ...c,
+      id: Number(c.id),
+      orden: Number(c.orden),
+    }));
   }
 
-  async crearContacto(idPanel: number, dto: PanelContactoDto, idUsuario: number): Promise<ContactoPanel> {
+  async crearContacto(
+    idPanel: number,
+    dto: PanelContactoDto,
+    idUsuario: number,
+  ): Promise<ContactoPanel> {
     const actuales = await this.contactos(idPanel);
     if (actuales.length >= MAX_CONTACTOS) {
       throw new BadRequestException(`Máximo ${MAX_CONTACTOS} contactos por panel`);
@@ -161,12 +222,26 @@ export class PanelGestionDatos {
     const r = await this.ds.query(
       `INSERT INTO PanelContactos (IdPanel, Orden, Nombre, Relacion, Telefono, TelefonoAlterno, Notas, IdUsuario, FechaCreacion, FechaActualizacion, Estatus)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW(), 1)`,
-      [idPanel, orden, dto.nombre.trim(), limpio(dto.relacion), dto.telefono, dto.telefonoAlterno ?? null, limpio(dto.notas), idUsuario],
+      [
+        idPanel,
+        orden,
+        dto.nombre.trim(),
+        limpio(dto.relacion),
+        dto.telefono,
+        dto.telefonoAlterno ?? null,
+        limpio(dto.notas),
+        idUsuario,
+      ],
     );
     return this.contacto(idPanel, Number(r.insertId));
   }
 
-  async editarContacto(idPanel: number, idContacto: number, dto: PanelContactoParcialDto, idUsuario: number): Promise<ContactoPanel> {
+  async editarContacto(
+    idPanel: number,
+    idContacto: number,
+    dto: PanelContactoParcialDto,
+    idUsuario: number,
+  ): Promise<ContactoPanel> {
     await this.contacto(idPanel, idContacto);
     const campos: string[] = [];
     const valores: unknown[] = [];
@@ -177,7 +252,8 @@ export class PanelGestionDatos {
     if (dto.nombre !== undefined) poner('Nombre', dto.nombre.trim());
     if (dto.relacion !== undefined) poner('Relacion', limpio(dto.relacion));
     if (dto.telefono !== undefined) poner('Telefono', dto.telefono);
-    if (dto.telefonoAlterno !== undefined) poner('TelefonoAlterno', dto.telefonoAlterno ?? null);
+    if (dto.telefonoAlterno !== undefined)
+      poner('TelefonoAlterno', dto.telefonoAlterno ?? null);
     if (dto.notas !== undefined) poner('Notas', limpio(dto.notas));
     if (campos.length) {
       await this.ds.query(
@@ -188,32 +264,44 @@ export class PanelGestionDatos {
     return this.contacto(idPanel, idContacto);
   }
 
-  async ordenarContactos(idPanel: number, ids: number[], idUsuario: number): Promise<ContactoPanel[]> {
-    const actuales = (await this.contactos(idPanel)).map((c) => c.id).sort((a, b) => a - b);
+  async ordenarContactos(
+    idPanel: number,
+    ids: number[],
+    idUsuario: number,
+  ): Promise<ContactoPanel[]> {
+    const actuales = (await this.contactos(idPanel))
+      .map((c) => c.id)
+      .sort((a, b) => a - b);
     const pedidos = [...ids].map(Number).sort((a, b) => a - b);
-    if (actuales.length !== pedidos.length || actuales.some((id, i) => id !== pedidos[i])) {
-      throw new BadRequestException('ids debe traer todos los contactos activos del panel, una vez cada uno');
+    if (
+      actuales.length !== pedidos.length ||
+      actuales.some((id, i) => id !== pedidos[i])
+    ) {
+      throw new BadRequestException(
+        'ids debe traer todos los contactos activos del panel, una vez cada uno',
+      );
     }
     await this.ds.transaction(async (m) => {
       for (const [i, id] of ids.entries()) {
-        await m.query(`UPDATE PanelContactos SET Orden = ?, IdUsuario = ?, FechaActualizacion = NOW() WHERE Id = ? AND IdPanel = ?`, [
-          i + 1,
-          idUsuario,
-          id,
-          idPanel,
-        ]);
+        await m.query(
+          `UPDATE PanelContactos SET Orden = ?, IdUsuario = ?, FechaActualizacion = NOW() WHERE Id = ? AND IdPanel = ?`,
+          [i + 1, idUsuario, id, idPanel],
+        );
       }
     });
     return this.contactos(idPanel);
   }
 
-  async borrarContacto(idPanel: number, idContacto: number, idUsuario: number): Promise<void> {
+  async borrarContacto(
+    idPanel: number,
+    idContacto: number,
+    idUsuario: number,
+  ): Promise<void> {
     await this.contacto(idPanel, idContacto);
-    await this.ds.query(`UPDATE PanelContactos SET Estatus = 0, IdUsuario = ?, FechaActualizacion = NOW() WHERE Id = ? AND IdPanel = ?`, [
-      idUsuario,
-      idContacto,
-      idPanel,
-    ]);
+    await this.ds.query(
+      `UPDATE PanelContactos SET Estatus = 0, IdUsuario = ?, FechaActualizacion = NOW() WHERE Id = ? AND IdPanel = ?`,
+      [idUsuario, idContacto, idPanel],
+    );
   }
 
   private async contacto(idPanel: number, idContacto: number): Promise<ContactoPanel> {
@@ -229,10 +317,19 @@ export class PanelGestionDatos {
       `SELECT Tipo AS tipo, Instrucciones AS instrucciones FROM PanelProcedimientos WHERE IdPanel = ? AND Estatus = 1 ORDER BY Tipo`,
       [idPanel],
     );
-    return (rows as any[]).map((p) => ({ tipo: p.tipo, tipoEtiqueta: etiquetaProcedimiento(p.tipo), instrucciones: p.instrucciones }));
+    return (rows as any[]).map((p) => ({
+      tipo: p.tipo,
+      tipoEtiqueta: etiquetaProcedimiento(p.tipo),
+      instrucciones: p.instrucciones,
+    }));
   }
 
-  async guardarProcedimiento(idPanel: number, tipo: string, dto: PanelProcedimientoDto, idUsuario: number): Promise<ProcedimientoPanel> {
+  async guardarProcedimiento(
+    idPanel: number,
+    tipo: string,
+    dto: PanelProcedimientoDto,
+    idUsuario: number,
+  ): Promise<ProcedimientoPanel> {
     const instrucciones = dto.instrucciones.trim();
     await this.ds.query(
       `INSERT INTO PanelProcedimientos (IdPanel, Tipo, Instrucciones, IdUsuario, FechaCreacion, FechaActualizacion, Estatus)
@@ -243,7 +340,11 @@ export class PanelGestionDatos {
     return { tipo, tipoEtiqueta: etiquetaProcedimiento(tipo), instrucciones };
   }
 
-  async borrarProcedimiento(idPanel: number, tipo: string, idUsuario: number): Promise<void> {
+  async borrarProcedimiento(
+    idPanel: number,
+    tipo: string,
+    idUsuario: number,
+  ): Promise<void> {
     await this.baja('PanelProcedimientos', 'Tipo', idPanel, tipo, idUsuario);
   }
 
@@ -269,7 +370,8 @@ export class PanelGestionDatos {
 
   async guardarHorario(idPanel: number, dto: PanelHorarioDto, idUsuario: number) {
     const dias = new Set(dto.dias.map((d) => Number(d.dia)));
-    if (dias.size !== dto.dias.length) throw new BadRequestException('Cada día puede venir una sola vez');
+    if (dias.size !== dto.dias.length)
+      throw new BadRequestException('Cada día puede venir una sola vez');
     await this.ds.transaction(async (m) => {
       await m.query(`DELETE FROM PanelHorarios WHERE IdPanel = ?`, [idPanel]);
       for (const d of dto.dias) {
@@ -277,7 +379,14 @@ export class PanelGestionDatos {
         await m.query(
           `INSERT INTO PanelHorarios (IdPanel, DiaSemana, HoraArmado, HoraDesarmado, ToleranciaMin, IdUsuario, FechaCreacion, FechaActualizacion)
            VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())`,
-          [idPanel, d.dia, d.horaArmado ?? null, d.horaDesarmado ?? null, dto.toleranciaMin, idUsuario],
+          [
+            idPanel,
+            d.dia,
+            d.horaArmado ?? null,
+            d.horaDesarmado ?? null,
+            dto.toleranciaMin,
+            idUsuario,
+          ],
         );
       }
     });
@@ -287,7 +396,11 @@ export class PanelGestionDatos {
   // ---------- Para otros módulos ----------
 
   /** Nombre en Next de una zona y de un código de usuario de un panel (para el evento recién llegado). */
-  async nombres(idPanel: number, zona: number | null, codigo: number | null): Promise<{ zona: string | null; usuario: string | null }> {
+  async nombres(
+    idPanel: number,
+    zona: number | null,
+    codigo: number | null,
+  ): Promise<{ zona: string | null; usuario: string | null }> {
     const [r] = (await this.ds.query(
       `SELECT (SELECT Nombre FROM PanelZonas WHERE IdPanel = ? AND Zona = ? AND Estatus = 1) AS zona,
               (SELECT Nombre FROM PanelUsuariosCodigo WHERE IdPanel = ? AND Codigo = ? AND Estatus = 1) AS usuario`,
@@ -300,16 +413,31 @@ export class PanelGestionDatos {
    * Contactos y procedimiento del panel de un evento, para el incidente en la
    * Consola: el procedimiento del tipo de la alarma o, si no hay, el general.
    */
-  async paraIncidente(idEventoAlarma: number): Promise<{ idPanel: number; contactos: ContactoPanel[]; procedimiento: ProcedimientoPanel | null } | null> {
-    const [ev] = (await this.ds.query(`SELECT IdPanel, CodigoSia FROM EventoAlarma WHERE Id = ?`, [idEventoAlarma])) as any[];
+  async paraIncidente(
+    idEventoAlarma: number,
+  ): Promise<{
+    idPanel: number;
+    contactos: ContactoPanel[];
+    procedimiento: ProcedimientoPanel | null;
+  } | null> {
+    const [ev] = (await this.ds.query(
+      `SELECT IdPanel, CodigoSia FROM EventoAlarma WHERE Id = ?`,
+      [idEventoAlarma],
+    )) as any[];
     const idPanel = Number(ev?.IdPanel);
     if (!Number.isFinite(idPanel) || idPanel < 1) return null;
-    const [contactos, procedimientos] = await Promise.all([this.contactos(idPanel), this.procedimientos(idPanel)]);
+    const [contactos, procedimientos] = await Promise.all([
+      this.contactos(idPanel),
+      this.procedimientos(idPanel),
+    ]);
     const tipo = tipoProcedimientoDeCodigo(ev.CodigoSia);
     return {
       idPanel,
       contactos,
-      procedimiento: procedimientos.find((p) => p.tipo === tipo) ?? procedimientos.find((p) => p.tipo === 'general') ?? null,
+      procedimiento:
+        procedimientos.find((p) => p.tipo === tipo) ??
+        procedimientos.find((p) => p.tipo === 'general') ??
+        null,
     };
   }
 
@@ -321,7 +449,13 @@ export class PanelGestionDatos {
     };
   }
 
-  private async baja(tabla: string, columna: string, idPanel: number, clave: unknown, idUsuario: number): Promise<void> {
+  private async baja(
+    tabla: string,
+    columna: string,
+    idPanel: number,
+    clave: unknown,
+    idUsuario: number,
+  ): Promise<void> {
     await this.ds.query(
       `UPDATE ${tabla} SET Estatus = 0, IdUsuario = ?, FechaActualizacion = NOW() WHERE IdPanel = ? AND ${columna} = ? AND Estatus = 1`,
       [idUsuario, idPanel, clave],

@@ -85,10 +85,15 @@ export function puedeLeer(seccion: SeccionPanel, rol: number): boolean {
   }
 }
 
-/** Editan los roles 1–4 y el cliente (6) en su propio panel, salvo procedimientos (solo 1–4). */
-export function puedeEditar(seccion: SeccionPanel, rol: number): boolean {
+/**
+ * Editan los roles 1–5 todo (monitoreo incluido, 10/12/2026). El cliente (6),
+ * en su propio panel y solo si operación le encendió `ConfigPanelApp` en la
+ * instalación, todo salvo procedimientos (Israel, 10/12/2026). Nadie más.
+ */
+export function puedeEditar(seccion: SeccionPanel, rol: number, configPanelApp = false): boolean {
   const r = Number(rol);
-  // Monitoreo (5) edita todo, procedimientos incluidos (Israel, 10/12/2026).
   if (MONITOREO.includes(r)) return true;
-  return r === EnumRoles.CLIENTE && seccion !== 'procedimientos';
+  return r === EnumRoles.CLIENTE && configPanelApp && seccion !== 'procedimientos';
 }
+
+export const SECCIONES_PANEL: SeccionPanel[] = ['zonas', 'usuarios', 'contactos', 'procedimientos', 'horario'];

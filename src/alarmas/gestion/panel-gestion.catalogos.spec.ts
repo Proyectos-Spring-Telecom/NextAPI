@@ -7,14 +7,16 @@ describe('gestión de paneles: permisos', () => {
   it('procedimientos solo operación y monitoreo', () => {
     expect(puedeLeer('procedimientos', 5)).toBe(true);
     expect(puedeLeer('procedimientos', 6)).toBe(false);
-    expect(puedeEditar('procedimientos', 6)).toBe(false);
+    expect(puedeEditar('procedimientos', 6, true)).toBe(false);
     expect(puedeEditar('procedimientos', 4)).toBe(true);
     expect(puedeEditar('procedimientos', 5)).toBe(true);
     expect(puedeEditar('procedimientos', 7)).toBe(false);
   });
   it('el cliente y monitoreo editan contactos, zonas, usuarios y horario', () => {
     for (const s of ['zonas', 'usuarios', 'contactos', 'horario'] as const) {
-      expect(puedeEditar(s, 6)).toBe(true);
+      expect(puedeEditar(s, 6, true)).toBe(true);
+      expect(puedeEditar(s, 6)).toBe(false);
+      expect(puedeEditar(s, 9, true)).toBe(false);
       expect(puedeEditar(s, 5)).toBe(true);
       expect(puedeEditar(s, 7)).toBe(false);
       expect(puedeEditar(s, 9)).toBe(false);

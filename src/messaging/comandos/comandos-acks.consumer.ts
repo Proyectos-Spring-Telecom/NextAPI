@@ -32,7 +32,10 @@ const FECHA_POR_ESTADO: Partial<Record<EstadoAck, keyof ComandosDispositivo>> = 
  * también al rol 6; lo demás (TrackCam, parámetros) solo a operación.
  */
 export function audienciaComando(c: { protocolo?: string | null; tipo?: string | null }): 'operacion' | 'operacion_y_cliente' {
-  return c.protocolo === 'fa100s' || c.tipo === 'PARO' || c.tipo === 'UBICAR' ? 'operacion_y_cliente' : 'operacion';
+  // jt808 (parámetros de la TrackCam): el cliente con configCamaraApp también los sigue.
+  return c.protocolo === 'fa100s' || c.protocolo === 'jt808' || c.tipo === 'PARO' || c.tipo === 'UBICAR'
+    ? 'operacion_y_cliente'
+    : 'operacion';
 }
 
 @Injectable()

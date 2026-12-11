@@ -20,6 +20,7 @@ import { RolesGuard } from 'src/guard/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { AlarmasService } from '../alarmas.service';
 import { CLAVES_TIPO_PROCEDIMIENTO, puedeEditar, SeccionPanel } from './panel-gestion.catalogos';
+import { CONFIG_NO_HABILITADA } from 'src/instalaciones/funciones/funciones-instalacion.util';
 import { PanelGestionDatos } from './panel-gestion.datos';
 import {
   PanelContactoDto,
@@ -57,7 +58,7 @@ export class PanelGestionController {
   @ApiOperation({ summary: 'Zonas, usuarios del panel, contactos, procedimientos, horario y lo que falta nombrar' })
   async configuracion(@Param('id', ParseIntPipe) id: number, @Request() req) {
     await this.verPanel(id, req);
-    return this.datos.configuracion(id, Number(req.user.rol));
+    return this.datos.configuracion(id, Number(req.user.rol), await this.datos.configPanelApp(id));
   }
 
   @Put('paneles/:id/zonas/:zona')
@@ -148,9 +149,18 @@ export class PanelGestionController {
 
   private async editable(id: number, seccion: SeccionPanel, req: any): Promise<void> {
     await this.verPanel(id, req);
-    if (!puedeEditar(seccion, Number(req.user.rol))) {
-      throw new ForbiddenException('Tu rol no puede editar esta sección del panel');
+    const rol = Number(req.user.rol);
+    if (puedeEditar(seccion, rol, true)) {
+      // El rol puede, pero el cliente necesita el permiso de la instalación.
+      if (!puedeEditar(seccion, rol, await this.datos.configPanelApp(id))) {
+        throw new ForbiddenException({
+          message: 'La edición del panel no está habilitada para el cliente en este inmueble. Operación la enciende en Funciones.',
+          codigo: CONFIG_NO_HABILITADA,
+        });
+      }
+      return;
     }
+    throw new ForbiddenException('Tu rol no puede editar esta sección del panel');
   }
 }
 

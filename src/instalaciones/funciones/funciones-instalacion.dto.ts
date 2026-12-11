@@ -17,4 +17,14 @@ export class FuncionesInstalacionDto {
   @IsOptional()
   @IsBoolean()
   paroMotor?: boolean;
+
+  @ApiPropertyOptional({ description: 'El cliente (6) lee y cambia los parámetros de la TrackCam desde la app.' })
+  @IsOptional()
+  @IsBoolean()
+  configCamaraApp?: boolean;
+
+  @ApiPropertyOptional({ description: 'El cliente (6) edita zonas, usuarios, contactos y horario del panel desde la app.' })
+  @IsOptional()
+  @IsBoolean()
+  configPanelApp?: boolean;
 }

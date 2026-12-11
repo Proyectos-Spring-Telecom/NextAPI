@@ -99,6 +99,8 @@ export function applyMonitoreoListSelect(
     'i.fotos AS instFotos',
     'i.camaraEnVivo AS instCamaraEnVivo',
     'i.paroMotor AS instParoMotor',
+    'i.configCamaraApp AS instConfigCamaraApp',
+    'i.configPanelApp AS instConfigPanelApp',
 
     'tc.canal1Activo AS canal1Activo',
     'tc.canal2Activo AS canal2Activo',

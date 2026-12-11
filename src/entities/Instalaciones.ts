@@ -121,6 +121,14 @@ export class Instalaciones {
   @Column('tinyint', { name: 'VelocidadApp', default: () => "'0'" })
   velocidadApp: number;
 
+  /** El cliente (6) puede leer y cambiar los parámetros de la TrackCam (operación siempre puede). */
+  @Column('tinyint', { name: 'ConfigCamaraApp', default: () => "'0'" })
+  configCamaraApp: number;
+
+  /** El cliente (6) puede editar zonas, usuarios, contactos y horario del panel (operación siempre puede). */
+  @Column('tinyint', { name: 'ConfigPanelApp', default: () => "'0'" })
+  configPanelApp: number;
+
   /** Clase del equipo de esta versión (fase C); un cambio de equipo es de la misma clase. */
   @Column('varchar', { name: 'Clase', length: 12, default: () => "'AVL'" })
   clase: string;

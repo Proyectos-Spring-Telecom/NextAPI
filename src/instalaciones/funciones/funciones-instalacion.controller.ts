@@ -68,8 +68,21 @@ export class FuncionesInstalacionController {
       if (dto[k] && !soporte[k]) throw new BadRequestException(`El modelo del equipo no permite ${NOMBRE[k]}`);
       cambios[k] = dto[k] ? 1 : 0;
     }
-    if (!Object.keys(cambios).length) throw new BadRequestException('Envía fotos, camaraEnVivo o paroMotor');
-    const sets = Object.keys(cambios).map((k) => `${k === 'fotos' ? 'Fotos' : k === 'camaraEnVivo' ? 'CamaraEnVivo' : 'ParoMotor'} = ?`);
+    // Permisos del cliente: no dependen del modelo.
+    for (const k of ['configCamaraApp', 'configPanelApp'] as const) {
+      if (dto[k] !== undefined) cambios[k] = dto[k] ? 1 : 0;
+    }
+    if (!Object.keys(cambios).length) {
+      throw new BadRequestException('Envía fotos, camaraEnVivo, paroMotor, configCamaraApp o configPanelApp');
+    }
+    const COLUMNA: Record<string, string> = {
+      fotos: 'Fotos',
+      camaraEnVivo: 'CamaraEnVivo',
+      paroMotor: 'ParoMotor',
+      configCamaraApp: 'ConfigCamaraApp',
+      configPanelApp: 'ConfigPanelApp',
+    };
+    const sets = Object.keys(cambios).map((k) => `${COLUMNA[k]} = ?`);
     await this.dataSource.query(`UPDATE Instalaciones SET ${sets.join(', ')}, FechaActualizacion = ? WHERE Id = ?`, [
       ...Object.values(cambios),
       nowMexicoCityAsUtcDate(),

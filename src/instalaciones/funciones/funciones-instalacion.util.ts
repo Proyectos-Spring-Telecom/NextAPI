@@ -12,12 +12,21 @@ export interface FuncionesEquipo {
   fotos: boolean;
   camaraEnVivo: boolean;
   paroMotor: boolean;
+  /**
+   * Permisos del cliente (6), no funciones del equipo: operación (1–5) siempre
+   * configura; el cliente solo con estas encendidas (Israel, 10/12/2026).
+   * No dependen del modelo.
+   */
+  configCamaraApp: boolean;
+  configPanelApp: boolean;
 }
 
 export interface FilaFunciones {
   instFotos?: unknown;
   instCamaraEnVivo?: unknown;
   instParoMotor?: unknown;
+  instConfigCamaraApp?: unknown;
+  instConfigPanelApp?: unknown;
   modeloCamara?: unknown;
   modeloCamaraEnVivo?: unknown;
   modeloParoMotor?: unknown;
@@ -33,25 +42,40 @@ export function soporteEquipo(r: FilaFunciones): FuncionesEquipo {
     fotos: camaraEnVivo || si(r.modeloCamara) || si(r.camara),
     camaraEnVivo,
     paroMotor: si(r.modeloParoMotor),
+    configCamaraApp: true,
+    configPanelApp: true,
   };
 }
 
 /** Lo que operación encendió en la instalación. */
 export function habilitadoInstalacion(r: FilaFunciones): FuncionesEquipo {
-  return { fotos: si(r.instFotos), camaraEnVivo: si(r.instCamaraEnVivo), paroMotor: si(r.instParoMotor) };
+  return {
+    fotos: si(r.instFotos),
+    camaraEnVivo: si(r.instCamaraEnVivo),
+    paroMotor: si(r.instParoMotor),
+    configCamaraApp: si(r.instConfigCamaraApp),
+    configPanelApp: si(r.instConfigPanelApp),
+  };
 }
 
 /** Soportado por el modelo Y encendido en la instalación. */
 export function funcionesEquipo(r: FilaFunciones): FuncionesEquipo {
   const s = soporteEquipo(r);
   const h = habilitadoInstalacion(r);
-  return { fotos: s.fotos && h.fotos, camaraEnVivo: s.camaraEnVivo && h.camaraEnVivo, paroMotor: s.paroMotor && h.paroMotor };
+  return {
+    fotos: s.fotos && h.fotos,
+    camaraEnVivo: s.camaraEnVivo && h.camaraEnVivo,
+    paroMotor: s.paroMotor && h.paroMotor,
+    configCamaraApp: h.configCamaraApp,
+    configPanelApp: h.configPanelApp,
+  };
 }
 
 /** Fila de funciones de una instalación activa; null si no existe. */
 export async function filaFunciones(db: DataSource | EntityManager, idInstalacion: number): Promise<FilaFunciones | null> {
   const [r] = (await db.query(
     `SELECT i.Fotos AS instFotos, i.CamaraEnVivo AS instCamaraEnVivo, i.ParoMotor AS instParoMotor,
+            i.ConfigCamaraApp AS instConfigCamaraApp, i.ConfigPanelApp AS instConfigPanelApp,
             mo.Camara AS modeloCamara, mo.CamaraEnVivo AS modeloCamaraEnVivo, mo.ParoMotor AS modeloParoMotor,
             d.Camara AS camara
        FROM Instalaciones i
@@ -76,3 +100,12 @@ export function errorFuncionCamara(funcion: FuncionCamara): { message: string; c
     codigo: 'CAMARA_NO_HABILITADA',
   };
 }
+
+/** Operación (1–5) siempre configura; el cliente (6) solo con el permiso encendido; nadie más. */
+export function puedeConfigurar(rol: unknown, permisoCliente: boolean): boolean {
+  const r = Number(rol);
+  if (r >= 1 && r <= 5) return true;
+  return r === 6 && permisoCliente;
+}
+
+export const CONFIG_NO_HABILITADA = 'CONFIG_NO_HABILITADA';

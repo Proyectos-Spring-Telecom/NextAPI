@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { Instalaciones } from 'src/entities/Instalaciones';
 import { ParametrosTrackCam } from 'src/entities/ParametrosTrackCam';
@@ -15,6 +15,7 @@ import {
   porNombre,
 } from './comandos-jt808';
 import type { ParametrosTrackCamDto } from './dto/parametros-trackcam.dto';
+import { CONFIG_NO_HABILITADA, puedeConfigurar } from 'src/instalaciones/funciones/funciones-instalacion.util';
 
 const PROTOCOLO = 'jt808';
 
@@ -37,11 +38,18 @@ export class TrackCamComandosService {
     await this.tenantFilter.assertInstalacionVisible(alcance, id);
     const inst = await (manager ?? this.dataSource.manager).findOne(Instalaciones, {
       where: { id, estatus: EstatusEnum.ACTIVO },
-      select: { id: true, idCliente: true, idDispositivo: true, clase: true },
+      select: { id: true, idCliente: true, idDispositivo: true, clase: true, configCamaraApp: true },
     });
     if (!inst) throw new NotFoundException('Instalación no encontrada');
     if (inst.clase !== 'TRACKCAM' || inst.idDispositivo == null) {
       throw new BadRequestException('La instalación no es de una TrackCam');
+    }
+    // El cliente solo si operación le encendió el permiso en la instalación.
+    if (!puedeConfigurar(alcance.rol, Number(inst.configCamaraApp) === 1)) {
+      throw new ForbiddenException({
+        message: 'La configuración de la cámara no está habilitada para el cliente en esta unidad. Operación la enciende en Funciones.',
+        codigo: CONFIG_NO_HABILITADA,
+      });
     }
     return inst;
   }
@@ -55,6 +63,9 @@ export class TrackCamComandosService {
     return {
       data: {
         idDispositivo: Number(inst.idDispositivo),
+        configCamaraApp: Number(inst.configCamaraApp) === 1,
+        // Llegar aquí ya exige poder configurar (si no, 403).
+        puedeCambiar: true,
         fechaLectura: fila?.fechaLectura ? fechaPared(new Date(fila.fechaLectura)) : null,
         fechaActualizacion: fila?.fechaActualizacion ? fechaPared(new Date(fila.fechaActualizacion)) : null,
         parametros: NOMBRES_PARAMETROS_TRACKCAM.map((nombre) => {
