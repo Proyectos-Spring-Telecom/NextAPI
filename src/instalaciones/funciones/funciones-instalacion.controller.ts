@@ -1,6 +1,8 @@
 import { BadRequestException, Body, Controller, Get, Logger, NotFoundException, Param, ParseIntPipe, Patch, Request, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { DataSource } from 'typeorm';
+import { ModuleRef } from '@nestjs/core';
+import { MonitoreoGateway } from 'src/monitoreo/monitoreo.gateway';
 import { JwtAuthGuard } from 'src/guard/jwt-auth.guard';
 import { RolesGuard } from 'src/guard/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -14,7 +16,13 @@ import { EnumModulos } from 'src/common/estatus.enum';
 import { filaFunciones, funcionesEquipo, habilitadoInstalacion, soporteEquipo } from './funciones-instalacion.util';
 
 const OPERACION = [EnumRoles.SA, EnumRoles.DEV, EnumRoles.ADMIN, EnumRoles.JEFE_MONITOREO, EnumRoles.MONITOREO];
-const NOMBRE: Record<string, string> = { fotos: 'fotos', camaraEnVivo: 'video en vivo', paroMotor: 'paro de motor' };
+const NOMBRE: Record<string, string> = {
+  fotos: 'fotos',
+  camaraEnVivo: 'video en vivo',
+  paroMotor: 'paro de motor',
+  configCamaraApp: 'configuración de TrackCam por el cliente',
+  configPanelApp: 'configuración de panel por el cliente',
+};
 
 @ApiTags('Instalaciones: funciones')
 @ApiBearerAuth('bearer-token')
@@ -27,7 +35,17 @@ export class FuncionesInstalacionController {
     private readonly dataSource: DataSource,
     private readonly tenantFilter: TenantFilterService,
     private readonly bitacora: BitacoraLoggerService,
+    private readonly moduleRef: ModuleRef,
   ) {}
+
+  /** Reenvía el ítem por el socket para que la consola y la App vean las funciones nuevas sin reconectar. */
+  private async refrescarMonitoreo(id: number): Promise<void> {
+    try {
+      await this.moduleRef.get(MonitoreoGateway, { strict: false }).notificarInstalacion(id);
+    } catch (e) {
+      this.logger.warn(`No se reenvió la instalación ${id} por el socket: ${(e as Error)?.message}`);
+    }
+  }
 
   private async fila(alcance: UsuarioAlcance, id: number) {
     await this.tenantFilter.assertInstalacionVisible(alcance, id);
@@ -100,6 +118,7 @@ export class FuncionesInstalacionController {
         EstatusEnumBitcora.SUCCESS,
       )
       .catch((e: Error) => this.logger.error(`Bitácora de funciones: ${e?.message}`));
+    void this.refrescarMonitoreo(id);
     const nueva = await filaFunciones(this.dataSource, id);
     return {
       status: 'success',
