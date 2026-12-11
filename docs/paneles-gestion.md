@@ -14,10 +14,10 @@ Convenciones: las de `docs/contratos.md`. camelCase, fechas ISO con `-06:00`, `:
 
 | | Leer | Editar |
 |---|---|---|
-| Zonas y usuarios del panel | Todos los que ven el panel | Roles 1–4 y el cliente (6) de su propio panel |
-| Contactos | Roles 1–5 y el cliente (6) | Roles 1–4 y el cliente (6) |
-| Procedimientos | Roles 1–5 | Roles 1–4 |
-| Horario esperado | Roles 1–5 y el cliente (6) | Roles 1–4 y el cliente (6) |
+| Zonas y usuarios del panel | Todos los que ven el panel | Roles 1–5 y el cliente (6) de su propio panel |
+| Contactos | Roles 1–5 y el cliente (6) | Roles 1–5 y el cliente (6) |
+| Procedimientos | Roles 1–5 | Roles 1–5 |
+| Horario esperado | Roles 1–5 y el cliente (6) | Roles 1–5 y el cliente (6) |
 
 Roles 7 (operador) y 9 (usuario) solo leen zonas y usuarios del panel (los ven en sus tarjetas y eventos). Monitoreo (5) lee todo pero no edita: lo cambia el jefe de monitoreo (4) o administración.
 
@@ -133,7 +133,7 @@ No avisa a Telegram si el panel está sin conexión (su modo no está al día) n
 
 ## 7. Decisiones (Israel, 10/12/2026)
 
-1. El cliente (6) edita zonas, usuarios, contactos y horario de su propio panel; los procedimientos solo Spring (1–4).
+1. El cliente (6) edita zonas, usuarios, contactos y horario de su propio panel; los procedimientos solo Spring (1–5; monitoreo edita desde el 10/12/2026).
 2. Sin palabra clave de verificación por contacto.
 3. «No armado» y «desarmado temprano» solo avisan (socket y Telegram); no abren incidente.
 

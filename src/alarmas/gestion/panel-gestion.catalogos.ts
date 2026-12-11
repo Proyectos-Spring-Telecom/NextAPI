@@ -88,6 +88,7 @@ export function puedeLeer(seccion: SeccionPanel, rol: number): boolean {
 /** Editan los roles 1–4 y el cliente (6) en su propio panel, salvo procedimientos (solo 1–4). */
 export function puedeEditar(seccion: SeccionPanel, rol: number): boolean {
   const r = Number(rol);
-  if (OPERACION.includes(r)) return true;
+  // Monitoreo (5) edita todo, procedimientos incluidos (Israel, 10/12/2026).
+  if (MONITOREO.includes(r)) return true;
   return r === EnumRoles.CLIENTE && seccion !== 'procedimientos';
 }
