@@ -28,17 +28,17 @@ export class CreateUsuarioDto {
 
   @ApiProperty({
     description:
-      'Contraseña en texto plano. Debe tener al menos 6 caracteres, una letra, un número y un símbolo (@$!%*?&.)',
+      'Contraseña en texto plano. Debe tener al menos 8 caracteres, una letra, un número y un símbolo (@$!%*?&.)',
     example: 'P@ssword123',
     minLength: 6,
     format: 'password',
   })
   @IsString()
   @IsNotEmpty({ message: 'El Password es obligatorio' })
-  @MinLength(6, { message: 'El Password debe tener al menos 6 caracteres' })
+  @MinLength(8, { message: 'El Password debe tener al menos 8 caracteres' })
   @Matches(/^(?=.*\p{L})(?=.*\d)(?=.*[@$!%*?&.])[^\s]+$/u, {
     message:
-      'El Password debe contener al menos una letra (UTF-8), un número y un símbolo común (@$!%*?&.)',
+      'El Password debe contener al menos una letra, un número y un símbolo (@$!%*?&.), sin espacios',
   })
   passwordHash: string;
 

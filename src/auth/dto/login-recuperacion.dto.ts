@@ -11,10 +11,10 @@ import { MatchPasswordConstraint } from 'src/common/validators/match-password.co
 export class LoginAuthResetDto {
   @IsString()
   @IsNotEmpty()
-  @MinLength(6, { message: 'La contraseña debe tener al menos 6 caracteres' })
-  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[^\s]+$/u, {
+  @MinLength(8, { message: 'La contraseña debe tener al menos 8 caracteres' })
+  @Matches(/^(?=.*\p{L})(?=.*\d)(?=.*[@$!%*?&.])[^\s]+$/u, {
     message:
-      'La contraseña debe contener al menos una minúscula, una mayúscula y un número, sin espacios',
+      'La contraseña debe contener al menos una letra, un número y un símbolo (@$!%*?&.), sin espacios',
   })
   @ApiProperty({
     description: 'Nueva contraseña',

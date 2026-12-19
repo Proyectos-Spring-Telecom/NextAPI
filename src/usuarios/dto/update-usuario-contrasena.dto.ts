@@ -19,10 +19,10 @@ export class UpdateUsuarioContrasena {
 
   @IsString()
   @IsNotEmpty({ message: 'La nueva contraseña es obligatoria' })
-  @MinLength(6, { message: 'La contraseña debe tener al menos 6 caracteres' })
+  @MinLength(8, { message: 'La contraseña debe tener al menos 8 caracteres' })
   @Matches(/^(?=.*\p{L})(?=.*\d)(?=.*[@$!%*?&.])[^\s]+$/u, {
     message:
-      'La contraseña debe contener al menos una letra, un número y un símbolo (@$!%*?&.)',
+      'La contraseña debe contener al menos una letra, un número y un símbolo (@$!%*?&.), sin espacios',
   })
   @ApiProperty({
     description: 'Nueva contraseña',
