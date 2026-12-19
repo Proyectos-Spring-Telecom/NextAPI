@@ -771,6 +771,7 @@ export class InstalacionesService {
   async findAllList(
     idCliente: number,
     rol: number,
+    userId?: number,
   ): Promise<ApiResponseCommon> {
     try {
       const tenant = await this.tenantFilter.forTypeOrmIdCliente(
@@ -780,11 +781,14 @@ export class InstalacionesService {
       if (tenant.sinAcceso) {
         return { data: [] };
       }
+      const asignadas = await this.instalacionesAsignadas(rol, idCliente, userId);
+      if (asignadas !== 'all' && !asignadas.length) return { data: [] };
       const where: FindOptionsWhere<Instalaciones> = {
         estatus: EstatusEnum.ACTIVO,
         ...(tenant.idCliente !== undefined
           ? { idCliente: tenant.idCliente }
           : {}),
+        ...(asignadas !== 'all' ? { id: In(asignadas) } : {}),
       };
       const data = await this.repository.find({
         where,
@@ -838,7 +842,7 @@ export class InstalacionesService {
         })
         .orderBy('i.id', 'ASC');
 
-      if (Number(rol) === EnumRoles.USUARIO) {
+      if (this.tenantFilter.esPorAsignacion(rol)) {
         qb.innerJoin(
           UsuariosInstalaciones,
           'ui',
@@ -913,11 +917,7 @@ export class InstalacionesService {
         qb.andWhere('i.idCliente IN (:...idsClienteAlcance)', { idsClienteAlcance: scope });
       }
       // Roles 7/9: solo las instalaciones asignadas (como /monitoreo/list y los reportes).
-      const asignadas = await this.tenantFilter.idsInstalacionAsignadas({
-        userId: Number(userId),
-        idCliente: idClienteToken,
-        rol,
-      });
+      const asignadas = await this.instalacionesAsignadas(rol, idClienteToken, userId);
       if (asignadas !== 'all') {
         if (!asignadas.length) return { data: [] };
         qb.andWhere('i.id IN (:...asignadas)', { asignadas });
@@ -942,6 +942,7 @@ export class InstalacionesService {
     idClienteToken: number,
     rol: number,
     dto: FilterInstalacionesPaginadoDto,
+    userId?: number,
   ): Promise<ApiResponseCommon> {
     const { page, limit, idTipoProducto } = dto;
     try {
@@ -981,6 +982,15 @@ export class InstalacionesService {
         }
       }
 
+      // Roles 7/9: solo las instalaciones asignadas.
+      const asignadas = await this.instalacionesAsignadas(rol, idClienteToken, userId);
+      if (asignadas !== 'all') {
+        if (!asignadas.length) {
+          return { data: [], paginated: { total: 0, page, limit, totalPages: 0 } };
+        }
+        qb.andWhere('i.id IN (:...asignadas)', { asignadas });
+      }
+
       const total = await qb
         .clone()
         .select('COUNT(DISTINCT i.id)', 'cnt')
@@ -1010,6 +1020,19 @@ export class InstalacionesService {
     }
   }
 
+  /** Roles 7/9: ids de `UsuariosInstalaciones` activas; demás roles: 'all'. */
+  private instalacionesAsignadas(
+    rol: number,
+    idCliente: number,
+    userId: number | undefined,
+  ): Promise<'all' | number[]> {
+    return this.tenantFilter.idsInstalacionAsignadas({
+      userId: Number(userId),
+      idCliente,
+      rol,
+    });
+  }
+
   private extractInValues(op: ReturnType<typeof In>): number[] {
     const anyOp = op as unknown as { value?: unknown };
     const raw = anyOp.value;
@@ -1019,13 +1042,18 @@ export class InstalacionesService {
     return [];
   }
 
-  async findOne(id: number, idClienteToken: number, rol: number) {
+  async findOne(id: number, idClienteToken: number, rol: number, userId?: number) {
     try {
       const tenant = await this.tenantFilter.forTypeOrmIdCliente(
         rol,
         idClienteToken,
       );
       if (tenant.sinAcceso) {
+        throw new NotFoundException('Instalación no encontrada');
+      }
+      // Roles 7/9: una instalación no asignada no existe para ellos.
+      const asignadas = await this.instalacionesAsignadas(rol, idClienteToken, userId);
+      if (asignadas !== 'all' && !asignadas.includes(Number(id))) {
         throw new NotFoundException('Instalación no encontrada');
       }
 
@@ -1101,13 +1129,18 @@ export class InstalacionesService {
    * Si la instalación aún existe, parte de su IdHistoricoInstalacion.
    * También incluye filas con IdInstalacionOriginal = id (bajas / eslabones).
    */
-  async findHistorico(id: number, idClienteToken: number, rol: number) {
+  async findHistorico(id: number, idClienteToken: number, rol: number, userId?: number) {
     try {
       const tenant = await this.tenantFilter.forTypeOrmIdCliente(
         rol,
         idClienteToken,
       );
       if (tenant.sinAcceso) {
+        throw new NotFoundException('Instalación o histórico no encontrado');
+      }
+      // Roles 7/9: solo el histórico de una instalación vigente asignada.
+      const asignadas = await this.instalacionesAsignadas(rol, idClienteToken, userId);
+      if (asignadas !== 'all' && !asignadas.includes(Number(id))) {
         throw new NotFoundException('Instalación o histórico no encontrado');
       }
 

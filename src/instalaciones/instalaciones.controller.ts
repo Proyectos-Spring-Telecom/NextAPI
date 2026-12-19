@@ -39,6 +39,14 @@ export class InstalacionesController {
   constructor(private readonly instalacionesService: InstalacionesService) { }
 
   @Post()
+  @Roles(
+    EnumRoles.SA,
+    EnumRoles.DEV,
+    EnumRoles.ADMIN,
+    EnumRoles.JEFE_MONITOREO,
+    EnumRoles.MONITOREO,
+    EnumRoles.TECNICO,
+  )
   @ApiOperation({
     summary: 'Crear instalación',
     description:
@@ -70,6 +78,7 @@ export class InstalacionesController {
     return this.instalacionesService.findAllList(
       req.user.idCliente,
       req.user.rol,
+      req.user.userId,
     );
   }
 
@@ -79,7 +88,7 @@ export class InstalacionesController {
     description:
       'Solo `Estatus = 1`. Mismo formato que el paginado (instalación → cliente → producto+detalle → dispositivo → SIM). ' +
       'Alcance por rol vía tenant (`IdCliente`). ' +
-      'Rol **Usuario (9)**: solo instalaciones con relación activa en `UsuariosInstalaciones` para el usuario del token.',
+      'Roles **Operador (7)** y **Usuario (9)**: solo instalaciones con relación activa en `UsuariosInstalaciones` para el usuario del token.',
   })
   @ApiParam({
     name: 'idTipoProducto',
@@ -154,6 +163,7 @@ export class InstalacionesController {
       id,
       req.user.idCliente,
       req.user.rol,
+      req.user.userId,
     );
   }
 
@@ -179,6 +189,7 @@ export class InstalacionesController {
       req.user.idCliente,
       req.user.rol,
       dto,
+      req.user.userId,
     );
   }
 
@@ -198,10 +209,19 @@ export class InstalacionesController {
       id,
       req.user.idCliente,
       req.user.rol,
+      req.user.userId,
     );
   }
 
   @Patch('estatus/:id')
+  @Roles(
+    EnumRoles.SA,
+    EnumRoles.DEV,
+    EnumRoles.ADMIN,
+    EnumRoles.JEFE_MONITOREO,
+    EnumRoles.MONITOREO,
+    EnumRoles.TECNICO,
+  )
   @ApiOperation({
     summary: 'Cambiar estatus de instalación',
     description:
@@ -292,6 +312,14 @@ export class InstalacionesController {
   }
 
   @Patch(':id')
+  @Roles(
+    EnumRoles.SA,
+    EnumRoles.DEV,
+    EnumRoles.ADMIN,
+    EnumRoles.JEFE_MONITOREO,
+    EnumRoles.MONITOREO,
+    EnumRoles.TECNICO,
+  )
   @ApiOperation({
     summary: 'Actualizar instalación (archiva + nueva versión)',
     description:
