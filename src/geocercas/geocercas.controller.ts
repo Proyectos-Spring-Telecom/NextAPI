@@ -116,10 +116,12 @@ export class GeocercasController {
     summary: 'Lista de geocercas activas',
     description:
       'Solo `estatus = 1`. Respeta alcance por rol. Query opcional `idCliente`: trae las del cliente y las de sus hijos (`IdPadre`) dentro del alcance del rol. ' +
-      'Query opcional `idProducto`: solo las ligadas a ese vehículo.',
+      'Query opcional `idProducto`: solo las ligadas a ese vehículo. ' +
+      'Query opcional `asociablesA` (idProducto): las geocercas a las que se puede asociar ese vehículo, es decir, las del cliente del vehículo y de sus clientes padre (dentro del alcance del rol); vehículo fuera de alcance → `[]`. Gana sobre `idCliente` e `idProducto`.',
   })
   @ApiQuery({ name: 'idCliente', required: false, type: Number })
   @ApiQuery({ name: 'idProducto', required: false, type: Number })
+  @ApiQuery({ name: 'asociablesA', required: false, type: Number })
   @ApiOkResponse({
     description: 'Lista obtenida',
     schema: { example: { data: [ITEM_EXAMPLE] } },
@@ -129,6 +131,7 @@ export class GeocercasController {
     @Request() req,
     @Query('idCliente') idCliente?: string,
     @Query('idProducto') idProducto?: string,
+    @Query('asociablesA') asociablesA?: string,
   ): Promise<ApiResponseCommon> {
     const numero = (v?: string) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined);
     return this.service.findAllList(
@@ -136,6 +139,7 @@ export class GeocercasController {
       Number(req.user.rol),
       numero(idCliente),
       numero(idProducto),
+      numero(asociablesA),
     );
   }
 

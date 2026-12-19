@@ -367,8 +367,10 @@ export class GeocercasService {
     rol: number,
     idClienteFiltro?: number,
     idProductoFiltro?: number,
+    asociablesA?: number,
   ): Promise<ApiResponseCommon> {
     try {
+      if (asociablesA != null) return { data: await this.asociablesA(idClienteToken, rol, asociablesA) };
       const tenant = await this.tenantFilter.forTypeOrmIdCliente(
         rol,
         idClienteToken,
@@ -739,5 +741,29 @@ export class GeocercasService {
       if (error instanceof HttpException) throw error;
       throw new BadRequestException((error as Error)?.message);
     }
+  }
+
+  /**
+   * Geocercas activas a las que se puede asociar el vehículo: un vehículo solo
+   * se liga a geocercas de su cliente o de un cliente padre (ver
+   * `assertVehiculosDelCliente`). Dentro del alcance del rol; vehículo fuera
+   * de alcance → [].
+   */
+  private async asociablesA(idClienteToken: number, rol: number, idProducto: number) {
+    const scope = await this.tenantFilter.idsClientePermitidos(rol, idClienteToken);
+    const [vehiculo]: Array<{ idCliente: string }> = await this.dataSource.query(
+      'SELECT IdCliente AS idCliente FROM Productos WHERE Id = ?',
+      [idProducto],
+    );
+    if (!vehiculo || !this.tenantFilter.clienteVisibleEnScope(scope, Number(vehiculo.idCliente))) return [];
+    const ancestros = await this.tenantFilter.getClienteAncestrosIds(Number(vehiculo.idCliente));
+    const visibles = ancestros.filter((id) => this.tenantFilter.clienteVisibleEnScope(scope, id));
+    if (!visibles.length) return [];
+    const data = await this.repository.find({
+      where: { estatus: EstatusEnum.ACTIVO, idCliente: In(visibles) },
+      relations: [...RELACIONES_GEOCERCA],
+      order: { id: 'ASC' },
+    });
+    return this.mapear(data);
   }
 }
