@@ -27,4 +27,9 @@ export class FuncionesInstalacionDto {
   @IsOptional()
   @IsBoolean()
   configPanelApp?: boolean;
+
+  @ApiPropertyOptional({ description: 'El cliente (6/7/9) crea geocercas con esta unidad y la asocia o quita desde la App. Solo equipos con posición (rastreador, AVL, teléfono, TrackCam, TrackGas, reloj).' })
+  @IsOptional()
+  @IsBoolean()
+  geocercasApp?: boolean;
 }

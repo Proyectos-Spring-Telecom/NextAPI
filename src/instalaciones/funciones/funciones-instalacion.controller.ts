@@ -22,6 +22,7 @@ const NOMBRE: Record<string, string> = {
   paroMotor: 'paro de motor',
   configCamaraApp: 'configuración de TrackCam por el cliente',
   configPanelApp: 'configuración de panel por el cliente',
+  geocercasApp: 'geocercas desde la App',
 };
 
 @ApiTags('Instalaciones: funciones')
@@ -86,18 +87,23 @@ export class FuncionesInstalacionController {
       if (dto[k] && !soporte[k]) throw new BadRequestException(`El modelo del equipo no permite ${NOMBRE[k]}`);
       cambios[k] = dto[k] ? 1 : 0;
     }
+    if (dto.geocercasApp !== undefined) {
+      if (dto.geocercasApp && !soporte.geocercasApp) throw new BadRequestException('Este equipo no reporta posición: no aplica geocercas desde la App');
+      cambios.geocercasApp = dto.geocercasApp ? 1 : 0;
+    }
     // Permisos del cliente: no dependen del modelo.
     for (const k of ['configCamaraApp', 'configPanelApp'] as const) {
       if (dto[k] !== undefined) cambios[k] = dto[k] ? 1 : 0;
     }
     if (!Object.keys(cambios).length) {
-      throw new BadRequestException('Envía fotos, camaraEnVivo, paroMotor, configCamaraApp o configPanelApp');
+      throw new BadRequestException('Envía fotos, camaraEnVivo, paroMotor, configCamaraApp, configPanelApp o geocercasApp');
     }
     const COLUMNA: Record<string, string> = {
       fotos: 'Fotos',
       camaraEnVivo: 'CamaraEnVivo',
       paroMotor: 'ParoMotor',
       configCamaraApp: 'ConfigCamaraApp',
+      geocercasApp: 'GeocercasApp',
       configPanelApp: 'ConfigPanelApp',
     };
     const sets = Object.keys(cambios).map((k) => `${COLUMNA[k]} = ?`);

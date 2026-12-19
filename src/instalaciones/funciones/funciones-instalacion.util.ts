@@ -1,3 +1,4 @@
+import { TIPOS_DISPOSITIVO_GEOCERCA } from 'src/common/estatus.enum';
 import type { DataSource, EntityManager } from 'typeorm';
 
 /**
@@ -19,7 +20,7 @@ export interface FuncionesEquipo {
    */
   configCamaraApp: boolean;
   configPanelApp: boolean;
-  /** El cliente (del vehículo) puede crear y asociar geocercas desde la App (`Clientes.GeocercasApp`). */
+  /** El cliente crea y asocia geocercas de esta unidad desde la App (`Instalaciones.GeocercasApp`). */
   geocercasApp: boolean;
 }
 
@@ -29,7 +30,8 @@ export interface FilaFunciones {
   instParoMotor?: unknown;
   instConfigCamaraApp?: unknown;
   instConfigPanelApp?: unknown;
-  cliGeocercasApp?: unknown;
+  instGeocercasApp?: unknown;
+  idTipoDispositivo?: unknown;
   modeloCamara?: unknown;
   modeloCamaraEnVivo?: unknown;
   modeloParoMotor?: unknown;
@@ -47,7 +49,8 @@ export function soporteEquipo(r: FilaFunciones): FuncionesEquipo {
     paroMotor: si(r.modeloParoMotor),
     configCamaraApp: true,
     configPanelApp: true,
-    geocercasApp: true,
+    // Solo equipos con posición que se evalúan en geocercas.
+    geocercasApp: TIPOS_DISPOSITIVO_GEOCERCA.includes(Number(r.idTipoDispositivo)),
   };
 }
 
@@ -59,7 +62,7 @@ export function habilitadoInstalacion(r: FilaFunciones): FuncionesEquipo {
     paroMotor: si(r.instParoMotor),
     configCamaraApp: si(r.instConfigCamaraApp),
     configPanelApp: si(r.instConfigPanelApp),
-    geocercasApp: si(r.cliGeocercasApp),
+    geocercasApp: si(r.instGeocercasApp),
   };
 }
 
@@ -73,7 +76,7 @@ export function funcionesEquipo(r: FilaFunciones): FuncionesEquipo {
     paroMotor: s.paroMotor && h.paroMotor,
     configCamaraApp: h.configCamaraApp,
     configPanelApp: h.configPanelApp,
-    geocercasApp: h.geocercasApp,
+    geocercasApp: s.geocercasApp && h.geocercasApp,
   };
 }
 
@@ -82,13 +85,12 @@ export async function filaFunciones(db: DataSource | EntityManager, idInstalacio
   const [r] = (await db.query(
     `SELECT i.Fotos AS instFotos, i.CamaraEnVivo AS instCamaraEnVivo, i.ParoMotor AS instParoMotor,
             i.ConfigCamaraApp AS instConfigCamaraApp, i.ConfigPanelApp AS instConfigPanelApp,
-            cli.GeocercasApp AS cliGeocercasApp,
+            i.GeocercasApp AS instGeocercasApp, d.IdTipoDispositivo AS idTipoDispositivo,
             mo.Camara AS modeloCamara, mo.CamaraEnVivo AS modeloCamaraEnVivo, mo.ParoMotor AS modeloParoMotor,
             d.Camara AS camara
        FROM Instalaciones i
        LEFT JOIN Dispositivos d ON d.Id = i.IdDispositivo
        LEFT JOIN CatModelos mo ON mo.Id = d.IdModelo
-       LEFT JOIN Clientes cli ON cli.Id = i.IdCliente
       WHERE i.Id = ? AND i.Estatus = 1`,
     [idInstalacion],
   )) as FilaFunciones[];

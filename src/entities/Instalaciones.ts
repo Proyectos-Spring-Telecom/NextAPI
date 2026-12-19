@@ -129,6 +129,10 @@ export class Instalaciones {
   @Column('tinyint', { name: 'ConfigPanelApp', default: () => "'0'" })
   configPanelApp: number;
 
+  /** El cliente crea y asocia geocercas de esta unidad desde la App (lo enciende operación). */
+  @Column('tinyint', { name: 'GeocercasApp', default: () => "'0'" })
+  geocercasApp: number;
+
   /** Clase del equipo de esta versión (fase C); un cambio de equipo es de la misma clase. */
   @Column('varchar', { name: 'Clase', length: 12, default: () => "'AVL'" })
   clase: string;

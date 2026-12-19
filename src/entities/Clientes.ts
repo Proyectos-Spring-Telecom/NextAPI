@@ -114,10 +114,6 @@ export class Clientes {
   @Column("tinyint", { name: "Estatus", default: () => "'1'" })
   estatus: number;
 
-  /** El cliente puede crear y asociar geocercas desde la App (lo enciende operación). */
-  @Column("tinyint", { name: "GeocercasApp", default: () => "'0'" })
-  geocercasApp: number;
-
   @ManyToOne(() => Clientes, (clientes) => clientes.clientes, {
     onDelete: "NO ACTION",
     onUpdate: "NO ACTION",

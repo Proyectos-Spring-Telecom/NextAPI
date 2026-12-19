@@ -56,3 +56,13 @@ describe('funciones del equipo (modelo + instalación)', () => {
     expect(puedeConfigurar(9, true)).toBe(false);
   });
 });
+
+describe('geocercasApp por instalación', () => {
+  const { TIPOS_DISPOSITIVO_GEOCERCA } = require('src/common/estatus.enum');
+  it('solo aplica a equipos con posición y con el permiso encendido', () => {
+    const tipo = TIPOS_DISPOSITIVO_GEOCERCA[0];
+    expect(funcionesEquipo({ idTipoDispositivo: tipo, instGeocercasApp: 1 }).geocercasApp).toBe(true);
+    expect(funcionesEquipo({ idTipoDispositivo: tipo, instGeocercasApp: 0 }).geocercasApp).toBe(false);
+    expect(funcionesEquipo({ idTipoDispositivo: 999, instGeocercasApp: 1 }).geocercasApp).toBe(false);
+  });
+});

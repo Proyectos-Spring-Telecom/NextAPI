@@ -86,7 +86,7 @@ export class GeocercasController {
       '',
       '**Geometría:** solo GeoJSON `Polygon` o `MultiPolygon` en `[lng, lat]`: anillos cerrados, al menos 3 puntos distintos, máximo 200 vértices, lng −180…180 y lat −90…90. Un círculo se manda ya como Polygon. Si no cumple: 400 `{ message, codigo: \'GEOMETRIA_INVALIDA\' }`. Todos los polígonos de un MultiPolygon cuentan como una sola zona.',
       '',
-      '**Permiso:** los roles **Cliente (6)**, **Operador (7)** y **Usuario (9)** solo escriben geocercas si el cliente de la geocerca tiene `GeocercasApp` (lo enciende operación en `PATCH /geocercas/permiso-app/:idCliente`); si no, 403 `{ message, codigo: \'GEOCERCAS_NO_HABILITADAS\' }`.',
+      '**Permiso (por unidad):** los roles **Cliente (6)**, **Operador (7)** y **Usuario (9)** necesitan `geocercasApp` en las funciones de la instalación de cada unidad (lo enciende operación en `PATCH /instalaciones/:id/funciones`). Crear: todas las unidades ligadas con el permiso y al menos una. Cambiar nombre, descripción, forma, cliente o estatus: todas las unidades de la geocerca con el permiso (si no, solo se ve). Asociar o quitar: la unidad con el permiso. Si no: 403 `{ message, codigo: \'GEOCERCAS_NO_HABILITADAS\' }`.',
       '',
       '**Vehículos:** `idsProducto` es la lista definitiva; cada vehículo debe ser del cliente de la geocerca o de sus hijos. Los roles 7 y 9 solo agregan o quitan vehículos de sus instalaciones asignadas (403 `VEHICULO_FUERA_DE_ALCANCE`). Para uno solo: `POST`/`DELETE /geocercas/:id/productos/:idProducto`.',
       '',
@@ -186,7 +186,7 @@ export class GeocercasController {
   @Post(':id/productos/:idProducto')
   @ApiOperation({
     summary: 'Asociar un vehículo a la geocerca',
-    description: 'Agrega un solo vehículo sin mandar la lista completa (no pisa los cambios de otro usuario). Mismas reglas que `idsProducto`: vehículo del cliente de la geocerca o de sus hijos (400), roles 7/9 solo sus instalaciones (403 `VEHICULO_FUERA_DE_ALCANCE`), roles 6/7/9 con el permiso del cliente (403 `GEOCERCAS_NO_HABILITADAS`). Si ya estaba, no cambia nada. Responde `data.idsProducto` con la lista vigente.',
+    description: 'Agrega un solo vehículo sin mandar la lista completa (no pisa los cambios de otro usuario). Mismas reglas que `idsProducto`: vehículo del cliente de la geocerca o de sus hijos (400), roles 7/9 solo sus instalaciones (403 `VEHICULO_FUERA_DE_ALCANCE`), roles 6/7/9 con el permiso en esa unidad (403 `GEOCERCAS_NO_HABILITADAS`). Si ya estaba, no cambia nada. Responde `data.idsProducto` con la lista vigente.',
   })
   @ApiParam({ name: 'id', type: Number })
   @ApiParam({ name: 'idProducto', type: Number })
@@ -201,7 +201,7 @@ export class GeocercasController {
   @Delete(':id/productos/:idProducto')
   @ApiOperation({
     summary: 'Quitar un vehículo de la geocerca',
-    description: 'Quita un solo vehículo sin mandar la lista completa. Roles 7/9 solo de sus instalaciones (403 `VEHICULO_FUERA_DE_ALCANCE`); roles 6/7/9 con el permiso del cliente (403 `GEOCERCAS_NO_HABILITADAS`). Si no estaba, no cambia nada. Responde `data.idsProducto` con la lista vigente.',
+    description: 'Quita un solo vehículo sin mandar la lista completa. Roles 7/9 solo de sus instalaciones (403 `VEHICULO_FUERA_DE_ALCANCE`); roles 6/7/9 con el permiso en esa unidad (403 `GEOCERCAS_NO_HABILITADAS`). Si no estaba, no cambia nada. Responde `data.idsProducto` con la lista vigente.',
   })
   @ApiParam({ name: 'id', type: Number })
   @ApiParam({ name: 'idProducto', type: Number })
@@ -217,7 +217,7 @@ export class GeocercasController {
   @ApiOperation({
     summary: 'Alternar estatus (activo ↔ inactivo)',
     description:
-      'Sin body. Intercambia `estatus` entre `1` (activo) y `0` (inactivo). Es como la App «borra». Roles 6/7/9: 403 `GEOCERCAS_NO_HABILITADAS` sin el permiso del cliente.',
+      'Sin body. Intercambia `estatus` entre `1` (activo) y `0` (inactivo). Es como la App «borra». Roles 6/7/9: 403 `GEOCERCAS_NO_HABILITADAS` si alguna unidad de la geocerca no tiene el permiso.',
   })
   @ApiParam({ name: 'id', type: Number })
   @ApiOkResponse({ description: 'Estatus alternado' })
@@ -244,7 +244,7 @@ export class GeocercasController {
       '',
       '**Geometría:** solo GeoJSON `Polygon` o `MultiPolygon` en `[lng, lat]`: anillos cerrados, al menos 3 puntos distintos, máximo 200 vértices, lng −180…180 y lat −90…90. Un círculo se manda ya como Polygon. Si no cumple: 400 `{ message, codigo: \'GEOMETRIA_INVALIDA\' }`. Todos los polígonos de un MultiPolygon cuentan como una sola zona.',
       '',
-      '**Permiso:** los roles **Cliente (6)**, **Operador (7)** y **Usuario (9)** solo escriben geocercas si el cliente de la geocerca tiene `GeocercasApp` (lo enciende operación en `PATCH /geocercas/permiso-app/:idCliente`); si no, 403 `{ message, codigo: \'GEOCERCAS_NO_HABILITADAS\' }`.',
+      '**Permiso (por unidad):** los roles **Cliente (6)**, **Operador (7)** y **Usuario (9)** necesitan `geocercasApp` en las funciones de la instalación de cada unidad (lo enciende operación en `PATCH /instalaciones/:id/funciones`). Crear: todas las unidades ligadas con el permiso y al menos una. Cambiar nombre, descripción, forma, cliente o estatus: todas las unidades de la geocerca con el permiso (si no, solo se ve). Asociar o quitar: la unidad con el permiso. Si no: 403 `{ message, codigo: \'GEOCERCAS_NO_HABILITADAS\' }`.',
       '',
       '**Vehículos:** `idsProducto` es la lista definitiva; cada vehículo debe ser del cliente de la geocerca o de sus hijos. Los roles 7 y 9 solo agregan o quitan vehículos de sus instalaciones asignadas (403 `VEHICULO_FUERA_DE_ALCANCE`). Para uno solo: `POST`/`DELETE /geocercas/:id/productos/:idProducto`.',
       '',

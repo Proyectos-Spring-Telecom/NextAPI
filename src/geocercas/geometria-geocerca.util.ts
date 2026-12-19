@@ -3,7 +3,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 /** Máximo de vértices por geocerca (todos los anillos de todos los polígonos). */
 export const MAX_VERTICES_GEOCERCA = 200;
 
-/** Roles de acceso del cliente que necesitan `Clientes.GeocercasApp` para escribir geocercas. */
+/** Roles de acceso del cliente que necesitan `Instalaciones.GeocercasApp` en las unidades para escribir geocercas. */
 export const ROLES_GEOCERCAS_CON_PERMISO: readonly number[] = [6, 7, 9];
 
 /** Solo operación borra geocercas; el resto las desactiva. */
@@ -13,11 +13,10 @@ export function requierePermisoGeocercas(rol: number): boolean {
   return ROLES_GEOCERCAS_CON_PERMISO.includes(Number(rol));
 }
 
-export function geocercasNoHabilitadas(): ForbiddenException {
-  return new ForbiddenException({
-    message: 'El cliente no tiene habilitado crear ni cambiar geocercas desde la App',
-    codigo: 'GEOCERCAS_NO_HABILITADAS',
-  });
+export function geocercasNoHabilitadas(
+  message = 'Una o más unidades no tienen habilitadas las geocercas desde la App',
+): ForbiddenException {
+  return new ForbiddenException({ message, codigo: 'GEOCERCAS_NO_HABILITADAS' });
 }
 
 function invalida(detalle: string): BadRequestException {

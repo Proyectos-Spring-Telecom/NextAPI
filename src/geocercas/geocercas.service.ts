@@ -58,14 +58,20 @@ export class GeocercasService {
     private readonly moduleRef: ModuleRef,
   ) {}
 
-  /** Roles 6/7/9 escriben geocercas solo si el cliente de la geocerca tiene `GeocercasApp`. */
-  private async assertPermisoGeocercas(rol: number, idCliente: number): Promise<void> {
+  /**
+   * Roles 6/7/9: cada vehículo debe tener una instalación activa con
+   * `GeocercasApp` (el permiso es por unidad). Sin vehículos, 403.
+   */
+  private async assertPermisoVehiculos(rol: number, idsProducto: number[], sinVehiculos: string): Promise<void> {
     if (!requierePermisoGeocercas(rol)) return;
-    const [fila]: Array<{ geocercasApp: number | string | null }> = await this.dataSource.query(
-      'SELECT GeocercasApp AS geocercasApp FROM Clientes WHERE Id = ?',
-      [idCliente],
+    const ids = [...new Set(idsProducto.map(Number))];
+    if (!ids.length) throw geocercasNoHabilitadas(sinVehiculos);
+    const filas: Array<{ id: string }> = await this.dataSource.query(
+      'SELECT DISTINCT IdProducto AS id FROM Instalaciones WHERE IdProducto IN (?) AND Estatus = 1 AND GeocercasApp = 1',
+      [ids],
     );
-    if (Number(fila?.geocercasApp) !== 1) throw geocercasNoHabilitadas();
+    const conPermiso = new Set(filas.map((f) => Number(f.id)));
+    if (ids.some((id) => !conPermiso.has(id))) throw geocercasNoHabilitadas();
   }
 
   /**
@@ -300,7 +306,7 @@ export class GeocercasService {
         dto.idCliente,
         idsProducto,
       );
-      await this.assertPermisoGeocercas(rol, idCliente);
+      await this.assertPermisoVehiculos(rol, idsProducto, 'Liga al menos una unidad con geocercas habilitadas desde la App');
       await this.assertVehiculosDelCliente(idCliente, idsProducto);
       await this.assertVehiculosEnAsignacion({ userId: idUser, idCliente: idClienteToken, rol }, idsProducto);
 
@@ -486,8 +492,14 @@ export class GeocercasService {
       const entity = await this.findVisibleOrFail(id, idClienteToken, rol);
       const idClienteAnterior = Number(entity.idCliente);
       if (dto.geocerca !== undefined) validarGeometriaGeocerca(dto.geocerca);
-      await this.assertPermisoGeocercas(rol, idClienteAnterior);
       const vehiculosAntes = this.vehiculosActivos(entity);
+      // Cambiar la geocerca misma afecta a todas sus unidades: todas deben tener el permiso.
+      const cambiaGeocerca =
+        dto.nombre !== undefined || dto.descripcion !== undefined || dto.geocerca !== undefined ||
+        (dto.idCliente !== undefined && Number(dto.idCliente) !== idClienteAnterior);
+      if (cambiaGeocerca) {
+        await this.assertPermisoVehiculos(rol, vehiculosAntes, 'Esta geocerca no tiene unidades con geocercas habilitadas desde la App: solo se puede ver');
+      }
 
       const idCliente = await this.resolveIdClienteUpdate(
         rol,
@@ -500,7 +512,6 @@ export class GeocercasService {
       // deben seguir siendo del cliente nuevo o de sus hijos.
       const enviados = await this.vehiculosEnviados(dto);
       const idsProducto = enviados ?? this.vehiculosActivos(entity);
-      if (idCliente !== idClienteAnterior) await this.assertPermisoGeocercas(rol, idCliente);
       if (enviados !== undefined || idClienteAnterior !== idCliente) {
         await this.assertVehiculosDelCliente(idCliente, idsProducto);
       }
@@ -510,6 +521,7 @@ export class GeocercasService {
         const despues = new Set(idsProducto);
         const cambiados = [...idsProducto.filter((v) => !antes.has(v)), ...vehiculosAntes.filter((v) => !despues.has(v))];
         await this.assertVehiculosEnAsignacion({ userId: idUser, idCliente: idClienteToken, rol }, cambiados);
+        if (cambiados.length) await this.assertPermisoVehiculos(rol, cambiados, '');
       }
 
       const geocercaRepo = queryRunner.manager.getRepository(Geocercas);
@@ -581,7 +593,7 @@ export class GeocercasService {
   ): Promise<ApiCrudResponse> {
     try {
       const entity = await this.findVisibleOrFail(id, idClienteToken, rol);
-      await this.assertPermisoGeocercas(rol, Number(entity.idCliente));
+      await this.assertPermisoVehiculos(rol, this.vehiculosActivos(entity), 'Esta geocerca no tiene unidades con geocercas habilitadas desde la App: solo se puede ver');
       const estatusAnterior = Number(entity.estatus) === 1 ? 1 : 0;
       const estatus = estatusAnterior === 1 ? 0 : 1;
       entity.estatus = estatus;
@@ -684,7 +696,7 @@ export class GeocercasService {
     try {
       const entity = await this.findVisibleOrFail(id, idClienteToken, rol);
       const idCliente = Number(entity.idCliente);
-      await this.assertPermisoGeocercas(rol, idCliente);
+      await this.assertPermisoVehiculos(rol, [idProducto], '');
       if (agregar) await this.assertVehiculosDelCliente(idCliente, [idProducto]);
       await this.assertVehiculosEnAsignacion({ userId: idUser, idCliente: idClienteToken, rol }, [idProducto]);
 
