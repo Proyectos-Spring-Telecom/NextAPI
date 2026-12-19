@@ -878,6 +878,7 @@ export class InstalacionesService {
     idClienteParam: number,
     idClienteToken: number,
     rol: number,
+    userId?: number,
   ): Promise<ApiResponseCommon> {
     const idCliente = Number(idClienteParam);
     // 0 = todos los clientes del alcance del rol (reportes sin cliente).
@@ -910,6 +911,16 @@ export class InstalacionesService {
         qb.andWhere('i.idCliente IN (:...familia)', { familia });
       } else if (scope !== 'all') {
         qb.andWhere('i.idCliente IN (:...idsClienteAlcance)', { idsClienteAlcance: scope });
+      }
+      // Roles 7/9: solo las instalaciones asignadas (como /monitoreo/list y los reportes).
+      const asignadas = await this.tenantFilter.idsInstalacionAsignadas({
+        userId: Number(userId),
+        idCliente: idClienteToken,
+        rol,
+      });
+      if (asignadas !== 'all') {
+        if (!asignadas.length) return { data: [] };
+        qb.andWhere('i.id IN (:...asignadas)', { asignadas });
       }
       qb.andWhere('i.estatus = :estatusInstalacion', {
           estatusInstalacion: EstatusEnum.ACTIVO,

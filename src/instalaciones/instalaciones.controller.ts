@@ -108,7 +108,8 @@ export class InstalacionesController {
       'Param `idCliente`. Solo `Estatus = 1`. Mismo shape plano que el paginado ' +
       '(instalación → cliente → producto+detalle → dispositivo(+panel) → SIM; sin JSON anidados). ' +
       'El `idCliente` solicitado debe estar dentro del alcance del rol del token. ' +
-      '`0` = todos los clientes del alcance (reportes sin cliente).',
+      '`0` = todos los clientes del alcance (reportes sin cliente). ' +
+      'Operador (7) y Usuario (9): solo sus instalaciones asignadas (`UsuariosInstalaciones`).',
   })
   @ApiParam({
     name: 'idCliente',
@@ -127,6 +128,7 @@ export class InstalacionesController {
       idCliente,
       req.user.idCliente,
       req.user.rol,
+      req.user.userId,
     );
   }
 
