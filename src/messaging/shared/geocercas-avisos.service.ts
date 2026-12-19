@@ -17,7 +17,7 @@ import { fechaPared } from 'src/utils/datetime-mexico.util';
  *
  * El estado (dentro/fuera) es del vehículo en cada geocerca (`EstadoGeocerca`):
  * sus equipos lo comparten y una posición más vieja que la que fijó el estado
- * no lo cambia. La primera posición solo fija el estado.
+ * no lo cambia. La primera posición fija el estado; si da fuera, también es salida.
  */
 @Injectable()
 export class GeocercasAvisosService {
@@ -76,12 +76,21 @@ export class GeocercasAvisosService {
   ): Promise<void> {
     const valor = dentro ? 1 : 0;
     const fecha = p.fechaHora as Date;
-    // La primera vez solo fija el estado.
+    // La primera vez fija el estado. Si ya está fuera (geocerca creada o
+    // editada con la unidad afuera) cuenta como salida, igual que el Estado 8
+    // y el incidente que esa misma posición abre: una vez por vehículo y geocerca.
     const nuevo = await this.dataSource.query(
       'INSERT IGNORE INTO EstadoGeocerca (IdProducto, IdGeocerca, Dentro, FechaHora) VALUES (?, ?, ?, ?)',
       [idProducto, idGeocerca, valor, fecha],
     );
-    if (Number(nuevo?.affectedRows) === 1) return;
+    const primeraEvaluacion = Number(nuevo?.affectedRows) === 1;
+    if (primeraEvaluacion && dentro) return;
+    if (!primeraEvaluacion && !(await this.cambio(idProducto, idGeocerca, valor, fecha))) return;
+    await this.registrarEvento(p, idProducto, idGeocerca, dentro, lat, lng, primeraEvaluacion);
+  }
+
+  /** true si esta posición cambió el estado guardado (dentro <-> fuera). */
+  private async cambio(idProducto: number, idGeocerca: number, valor: number, fecha: Date): Promise<boolean> {
     // Cambió (y la posición es más nueva que la que fijó el estado): una sola
     // fila gana aunque lleguen a la vez posiciones de dos equipos del vehículo.
     const cambio = await this.dataSource.query(
@@ -94,8 +103,21 @@ export class GeocercasAvisosService {
         'UPDATE EstadoGeocerca SET FechaHora = ? WHERE IdProducto = ? AND IdGeocerca = ? AND Dentro = ? AND FechaHora < ?',
         [fecha, idProducto, idGeocerca, valor, fecha],
       );
-      return;
+      return false;
     }
+    return true;
+  }
+
+  private async registrarEvento(
+    p: PosicionParaPuntos,
+    idProducto: number,
+    idGeocerca: number,
+    dentro: boolean,
+    lat: number,
+    lng: number,
+    primeraEvaluacion: boolean,
+  ): Promise<void> {
+    const fecha = p.fechaHora as Date;
     const tipo = dentro ? 'entrada' : 'salida';
     await this.dataSource.query(
       `INSERT INTO EventosGeocerca (IdGeocerca, IdProducto, IdInstalacion, IdPosicion, Tipo, FechaHora)
@@ -120,6 +142,7 @@ export class GeocercasAvisosService {
           fechaHora: fechaPared(fecha),
           lat,
           lng,
+          ...(primeraEvaluacion ? { primeraEvaluacion: true } : {}),
         },
       );
     }
@@ -128,11 +151,11 @@ export class GeocercasAvisosService {
         type: 'geocerca.salida',
         idInstalacion: p.idInstalacion,
         position: { lat, lng },
-        data: { idGeocerca, idPosicion: p.idPosicion },
+        data: { idGeocerca, idPosicion: p.idPosicion, ...(primeraEvaluacion ? { primeraEvaluacion: true } : {}) },
       });
     }
     this.logger.log(
-      `[Geocercas] ${tipo} producto=${idProducto} geocerca=${idGeocerca} instalacion=${p.idInstalacion} posicion=${p.idPosicion}`,
+      `[Geocercas] ${tipo} producto=${idProducto} geocerca=${idGeocerca} instalacion=${p.idInstalacion} posicion=${p.idPosicion}${primeraEvaluacion ? ' (primera evaluación)' : ''}`,
     );
   }
 }

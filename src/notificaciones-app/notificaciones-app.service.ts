@@ -54,15 +54,25 @@ export class NotificacionesAppService {
 
   async publicar(aviso: AvisoNotificacion): Promise<boolean> {
     if (!this.activo) return false;
+    const quien = `instalacion=${aviso.idInstalacion ?? '-'} imei=${aviso.imei ?? '-'}`;
     try {
       const ctx = await this.contexto(aviso);
-      if (!ctx) return false;
+      if (!ctx) {
+        this.logger.log(`Aviso ${aviso.type} ${quien}: sin instalación activa, no se publica`);
+        return false;
+      }
       const kind = kindDeProducto(ctx.idTipoProducto);
-      if (!kind) return false;
+      if (!kind) {
+        this.logger.log(`Aviso ${aviso.type} ${quien}: tipo de producto ${ctx.idTipoProducto} sin avisos, no se publica`);
+        return false;
+      }
       const recipients = soloMonitoreo(aviso.type)
         ? await this.monitoreo()
         : await this.destinatarios(ctx, avisaAMonitoreo(aviso));
-      if (!recipients.length) return false;
+      if (!recipients.length) {
+        this.logger.log(`Aviso ${aviso.type} ${quien}: sin destinatarios, no se publica`);
+        return false;
+      }
       const evento = {
         eventId: aviso.eventId ?? randomUUID(),
         occurredAt: new Date().toISOString(),
@@ -89,6 +99,7 @@ export class NotificacionesAppService {
       this.socket()?.emitNotificacion(recipients, evento);
       const ok = this.canal()?.publicarNotificacion(`notificacion.${aviso.type}`, evento) ?? false;
       if (!ok) this.logger.warn(`Aviso ${aviso.type} instalacion=${ctx.idInstalacion} sin publicar (RabbitMQ no disponible)`);
+      else this.logger.log(`Aviso ${aviso.type} instalacion=${ctx.idInstalacion} publicado a usuarios ${recipients.join(',')} (${evento.eventId})`);
       return ok;
     } catch (error) {
       this.logger.warn(`Aviso ${aviso.type} no publicado: ${(error as Error)?.message}`);

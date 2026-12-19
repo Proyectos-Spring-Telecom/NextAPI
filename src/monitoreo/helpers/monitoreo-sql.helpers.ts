@@ -123,7 +123,14 @@ export function applyMonitoreoListSelect(
     'CAST(up.imei AS CHAR) AS upImei',
     'up.lat AS upLat',
     'up.lng AS upLng',
-    'up.estado AS upEstado',
+    // Fuera de geocerca (8) solo mientras el vehículo tenga una geocerca activa
+    // ligada: al desactivarla o quitarla no espera a la siguiente posición.
+    // Sin ella, Movimiento (1) o Detenido (0) según la velocidad.
+    `CASE WHEN up.estado = 8 AND NOT EXISTS (
+       SELECT 1 FROM ProductosGeocerca pgx
+         JOIN Geocercas gx ON gx.Id = pgx.IdGeocerca AND gx.Estatus = 1
+        WHERE pgx.IdProducto = i.idProducto AND pgx.Estatus = 1)
+     THEN (CASE WHEN up.velocidad > 0 THEN 1 ELSE 0 END) ELSE up.estado END AS upEstado`,
     'up.fechaHora AS upFechaHora',
     'up.velocidad AS upVelocidad',
     'up.direccion AS upDireccion',
