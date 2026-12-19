@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Logger, Param, ParseIntPipe, Patch, Request, UseGuards } from '@nestjs/common';
+import { BadRequestException, NotFoundException, Body, Controller, Get, Logger, Param, ParseIntPipe, Patch, Request, UseGuards } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { IsBoolean } from 'class-validator';
@@ -46,6 +46,7 @@ export class GeocercasPermisoController {
   async leer(@Param('idCliente', ParseIntPipe) idCliente: number, @Request() req) {
     await this.tenantFilter.assertClienteVisible(this.alcance(req), idCliente, 'Cliente');
     const [fila]: Array<{ v: number | string | null }> = await this.dataSource.query('SELECT GeocercasApp AS v FROM Clientes WHERE Id = ?', [idCliente]);
+    if (!fila) throw new NotFoundException('Cliente no encontrado');
     return { data: { idCliente, geocercasApp: Number(fila?.v) === 1 } };
   }
 
@@ -60,7 +61,8 @@ export class GeocercasPermisoController {
     if (typeof dto?.habilitado !== 'boolean') throw new BadRequestException('Envía habilitado: true o false');
     await this.tenantFilter.assertClienteVisible(this.alcance(req), idCliente, 'Cliente');
     const valor = dto.habilitado ? 1 : 0;
-    await this.dataSource.query('UPDATE Clientes SET GeocercasApp = ? WHERE Id = ?', [valor, idCliente]);
+    const r: { affectedRows?: number } = await this.dataSource.query('UPDATE Clientes SET GeocercasApp = ? WHERE Id = ?', [valor, idCliente]);
+    if (!r?.affectedRows) throw new NotFoundException('Cliente no encontrado');
     this.logger.log(`Geocercas en la App del cliente ${idCliente} → ${valor} (userId=${req.user?.userId})`);
     await this.bitacora
       .logToBitacora(
