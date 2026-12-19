@@ -43,3 +43,18 @@ export function dentroDeGeocerca(
   if (pointInPolygonRing(lng, lat, ring)) return true;
   return distanciaAlBordeMetros(lng, lat, ring) > MARGEN_SALIDA_GEOCERCA_M ? false : null;
 }
+
+/**
+ * Igual que `dentroDeGeocerca` para una geocerca de varios polígonos
+ * (MultiPolygon): dentro si está en cualquiera; fuera solo si está a más del
+ * margen de TODAS las orillas; si no, `null` (se queda como estaba).
+ */
+export function dentroDeAlgunPoligono(
+  lng: number,
+  lat: number,
+  rings: Array<Array<[number, number]>>,
+): boolean | null {
+  if (!rings.length) return null;
+  if (rings.some((ring) => pointInPolygonRing(lng, lat, ring))) return true;
+  return rings.every((ring) => distanciaAlBordeMetros(lng, lat, ring) > MARGEN_SALIDA_GEOCERCA_M) ? false : null;
+}

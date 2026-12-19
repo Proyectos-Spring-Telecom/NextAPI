@@ -63,18 +63,45 @@ export function estaFueraDeAlgunaGeocerca(
   lng: number,
   geometrias: unknown[],
 ): boolean {
-  let evaluadas = 0;
   for (const geo of geometrias) {
-    const ring = extractOuterRing(geo);
-    if (!ring || ring.length < 3) {
+    // Un MultiPolygon es una sola geocerca: dentro si el punto está en cualquiera de sus polígonos.
+    const rings = extractOuterRings(geo);
+    if (!rings.length) {
       continue;
     }
-    evaluadas += 1;
-    if (!pointInPolygonRing(lng, lat, ring)) {
+    if (!rings.some((ring) => pointInPolygonRing(lng, lat, ring))) {
       return true;
     }
   }
   return false;
+}
+
+/**
+ * Anillos exteriores [lng, lat][] de TODOS los polígonos de la geometría
+ * (Polygon → 1, MultiPolygon → uno por polígono; Feature / FeatureCollection
+ * se recorren). Sin geometría válida → [].
+ */
+export function extractOuterRings(geo: unknown): Array<Array<[number, number]>> {
+  if (geo != null && typeof geo === 'object' && !Array.isArray(geo)) {
+    const obj = geo as Record<string, unknown>;
+    if (obj.type === 'Feature' && obj.geometry) {
+      return extractOuterRings(obj.geometry);
+    }
+    if (obj.type === 'FeatureCollection' && Array.isArray(obj.features)) {
+      return obj.features.flatMap((f) => extractOuterRings(f));
+    }
+    if (obj.type === 'MultiPolygon' && Array.isArray(obj.coordinates)) {
+      const rings: Array<Array<[number, number]>> = [];
+      for (const poly of obj.coordinates) {
+        const outer = Array.isArray(poly) ? poly[0] : null;
+        const ring = Array.isArray(outer) ? normalizeRing(outer) : null;
+        if (ring) rings.push(ring);
+      }
+      return rings;
+    }
+  }
+  const ring = extractOuterRing(geo);
+  return ring ? [ring] : [];
 }
 
 /** Extrae anillo exterior [lng, lat][] desde Polygon / Feature / coords crudas. */

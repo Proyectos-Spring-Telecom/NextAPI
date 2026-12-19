@@ -101,6 +101,7 @@ export function applyMonitoreoListSelect(
     'i.paroMotor AS instParoMotor',
     'i.configCamaraApp AS instConfigCamaraApp',
     'i.configPanelApp AS instConfigPanelApp',
+    'c.geocercasApp AS cliGeocercasApp',
 
     'tc.canal1Activo AS canal1Activo',
     'tc.canal2Activo AS canal2Activo',

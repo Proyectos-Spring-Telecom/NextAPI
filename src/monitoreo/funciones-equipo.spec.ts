@@ -31,8 +31,8 @@ describe('funciones del equipo (modelo + instalación)', () => {
   });
 
   it('sin datos: nada', () => {
-    expect(funcionesEquipo({})).toEqual({ fotos: false, camaraEnVivo: false, paroMotor: false, configCamaraApp: false, configPanelApp: false });
-    expect(habilitadoInstalacion({})).toEqual({ fotos: false, camaraEnVivo: false, paroMotor: false, configCamaraApp: false, configPanelApp: false });
+    expect(funcionesEquipo({})).toEqual({ fotos: false, camaraEnVivo: false, paroMotor: false, configCamaraApp: false, configPanelApp: false, geocercasApp: false });
+    expect(habilitadoInstalacion({})).toEqual({ fotos: false, camaraEnVivo: false, paroMotor: false, configCamaraApp: false, configPanelApp: false, geocercasApp: false });
   });
 
   it('la foto a petición depende de Fotos, no de Cámara en vivo', () => {

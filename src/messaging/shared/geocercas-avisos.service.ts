@@ -2,8 +2,8 @@ import { NotificacionesAppService } from 'src/notificaciones-app/notificaciones-
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { TIPOS_DISPOSITIVO_GEOCERCA } from 'src/common/estatus.enum';
-import { extractOuterRing } from './estado-geocerca.util';
-import { dentroDeGeocerca } from './geocercas-avisos.util';
+import { extractOuterRings } from './estado-geocerca.util';
+import { dentroDeAlgunPoligono } from './geocercas-avisos.util';
 import type { PosicionParaPuntos } from './puntos-interes-avisos.service';
 import { WebhooksClienteService } from 'src/webhooks-cliente/webhooks-cliente.service';
 import { fechaPared } from 'src/utils/datetime-mexico.util';
@@ -50,11 +50,12 @@ export class GeocercasAvisosService {
           [p.idInstalacion],
         );
       for (const g of geocercas) {
-        const ring = extractOuterRing(
+        // Todos los polígonos de la geocerca (un MultiPolygon cuenta como una sola zona).
+        const rings = extractOuterRings(
           typeof g.geocerca === 'string' ? JSON.parse(g.geocerca) : g.geocerca,
         );
-        if (!ring) continue;
-        const dentro = dentroDeGeocerca(lng, lat, ring);
+        if (!rings.length) continue;
+        const dentro = dentroDeAlgunPoligono(lng, lat, rings);
         if (dentro == null) continue;
         await this.aplicar(p, Number(g.idProducto), Number(g.id), dentro, lat, lng);
       }

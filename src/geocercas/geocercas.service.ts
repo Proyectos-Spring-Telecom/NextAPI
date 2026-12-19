@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { ModuleRef } from '@nestjs/core';
 import { DataSource, FindOptionsWhere, In, Repository } from 'typeorm';
 import { Geocercas } from 'src/entities/Geocercas';
 import { ProductosGeocerca } from 'src/entities/ProductosGeocerca';
@@ -15,7 +16,13 @@ import { Instalaciones } from 'src/entities/Instalaciones';
 import { Productos } from 'src/entities/Productos';
 import { Usuarios } from 'src/entities/Usuarios';
 import { BitacoraLoggerService } from 'src/bitacora/bitacora.service';
-import { TenantFilterService } from 'src/common/tenant-filter/tenant-filter.service';
+import { TenantFilterService, type UsuarioAlcance } from 'src/common/tenant-filter/tenant-filter.service';
+import { MonitoreoGateway } from 'src/monitoreo/monitoreo.gateway';
+import {
+  geocercasNoHabilitadas,
+  requierePermisoGeocercas,
+  validarGeometriaGeocerca,
+} from './geometria-geocerca.util';
 import {
   ApiCrudResponse,
   ApiResponseCommon,
@@ -48,7 +55,60 @@ export class GeocercasService {
     private readonly dataSource: DataSource,
     private readonly bitacoraLogger: BitacoraLoggerService,
     private readonly tenantFilter: TenantFilterService,
+    private readonly moduleRef: ModuleRef,
   ) {}
+
+  /** Roles 6/7/9 escriben geocercas solo si el cliente de la geocerca tiene `GeocercasApp`. */
+  private async assertPermisoGeocercas(rol: number, idCliente: number): Promise<void> {
+    if (!requierePermisoGeocercas(rol)) return;
+    const [fila]: Array<{ geocercasApp: number | string | null }> = await this.dataSource.query(
+      'SELECT GeocercasApp AS geocercasApp FROM Clientes WHERE Id = ?',
+      [idCliente],
+    );
+    if (Number(fila?.geocercasApp) !== 1) throw geocercasNoHabilitadas();
+  }
+
+  /**
+   * Usuarios limitados a instalaciones (7/9): solo asocian o quitan vehículos de
+   * sus instalaciones asignadas. Si no, 403.
+   */
+  private async assertVehiculosEnAsignacion(user: UsuarioAlcance, idsProducto: number[]): Promise<void> {
+    if (!idsProducto.length || !this.tenantFilter.esPorAsignacion(user.rol)) return;
+    const filas: Array<{ id: string }> = await this.dataSource.query(
+      `SELECT DISTINCT i.IdProducto AS id
+         FROM UsuariosInstalaciones ui JOIN Instalaciones i ON i.Id = ui.IdInstalacion
+        WHERE ui.IdUsuario = ? AND ui.Estatus = 1`,
+      [user.userId],
+    );
+    const propios = new Set(filas.map((f) => Number(f.id)));
+    if (idsProducto.some((id) => !propios.has(Number(id)))) {
+      throw new ForbiddenException({
+        message: 'Solo puedes asociar o quitar vehículos de tus instalaciones asignadas',
+        codigo: 'VEHICULO_FUERA_DE_ALCANCE',
+      });
+    }
+  }
+
+  /**
+   * Reenvía por el socket el ítem de cada instalación activa de esos vehículos,
+   * para que su texto `geocercas` se actualice. No espera ni falla.
+   */
+  private refrescarVehiculos(idsProducto: number[]): void {
+    const ids = [...new Set(idsProducto.map(Number).filter((n) => n > 0))];
+    if (!ids.length) return;
+    void (async () => {
+      try {
+        const gateway = this.moduleRef.get(MonitoreoGateway, { strict: false });
+        const filas: Array<{ id: string }> = await this.dataSource.query(
+          'SELECT Id AS id FROM Instalaciones WHERE IdProducto IN (?) AND Estatus = 1',
+          [ids],
+        );
+        for (const f of filas) await gateway.notificarInstalacion(Number(f.id));
+      } catch {
+        // El socket es aviso: si no está, la App se entera al reconectar o con la siguiente posición.
+      }
+    })();
+  }
 
   private async assertClienteExiste(idCliente: number): Promise<void> {
     const cliente = await this.clientesRepo.findOne({
@@ -147,11 +207,23 @@ export class GeocercasService {
     rol: number,
     idClienteToken: number,
     idClienteDto?: number,
+    idsProducto: number[] = [],
   ): Promise<number> {
     const scope = await this.tenantFilter.idsClientePermitidos(rol, idClienteToken);
     if (idClienteDto == null) {
       if (scope === 'all') {
-        throw new BadRequestException('idCliente es obligatorio: la geocerca se asigna a un cliente');
+        // Sin idCliente se toma el del dueño de los vehículos (uno solo).
+        const duenos: Array<{ idCliente: string }> = idsProducto.length
+          ? await this.dataSource.query('SELECT DISTINCT IdCliente AS idCliente FROM Productos WHERE Id IN (?)', [idsProducto])
+          : [];
+        if (duenos.length !== 1) {
+          throw new BadRequestException(
+            duenos.length
+              ? 'Los vehículos son de clientes distintos: indica idCliente'
+              : 'idCliente es obligatorio: la geocerca se asigna a un cliente (o manda idsProducto de un solo cliente)',
+          );
+        }
+        return Number(duenos[0].idCliente);
       }
       return Number(idClienteToken);
     }
@@ -220,13 +292,17 @@ export class GeocercasService {
     await queryRunner.startTransaction();
 
     try {
+      validarGeometriaGeocerca(dto.geocerca);
+      const idsProducto = (await this.vehiculosEnviados(dto)) ?? [];
       const idCliente = await this.resolveIdClienteCreate(
         rol,
         idClienteToken,
         dto.idCliente,
+        idsProducto,
       );
-      const idsProducto = (await this.vehiculosEnviados(dto)) ?? [];
+      await this.assertPermisoGeocercas(rol, idCliente);
       await this.assertVehiculosDelCliente(idCliente, idsProducto);
+      await this.assertVehiculosEnAsignacion({ userId: idUser, idCliente: idClienteToken, rol }, idsProducto);
 
       const geocercaRepo = queryRunner.manager.getRepository(Geocercas);
       const ligasRepo = queryRunner.manager.getRepository(ProductosGeocerca);
@@ -244,6 +320,7 @@ export class GeocercasService {
       await this.sincronizarVehiculos(ligasRepo, Number(saved.id), idsProducto);
 
       await queryRunner.commitTransaction();
+      this.refrescarVehiculos(idsProducto);
 
       await this.bitacoraLogger.logToBitacora(
         'Geocercas',
@@ -408,6 +485,9 @@ export class GeocercasService {
     try {
       const entity = await this.findVisibleOrFail(id, idClienteToken, rol);
       const idClienteAnterior = Number(entity.idCliente);
+      if (dto.geocerca !== undefined) validarGeometriaGeocerca(dto.geocerca);
+      await this.assertPermisoGeocercas(rol, idClienteAnterior);
+      const vehiculosAntes = this.vehiculosActivos(entity);
 
       const idCliente = await this.resolveIdClienteUpdate(
         rol,
@@ -420,8 +500,16 @@ export class GeocercasService {
       // deben seguir siendo del cliente nuevo o de sus hijos.
       const enviados = await this.vehiculosEnviados(dto);
       const idsProducto = enviados ?? this.vehiculosActivos(entity);
+      if (idCliente !== idClienteAnterior) await this.assertPermisoGeocercas(rol, idCliente);
       if (enviados !== undefined || idClienteAnterior !== idCliente) {
         await this.assertVehiculosDelCliente(idCliente, idsProducto);
+      }
+      if (enviados !== undefined) {
+        // Quien está limitado a instalaciones solo agrega o quita las suyas; los demás vehículos no los toca.
+        const antes = new Set(vehiculosAntes);
+        const despues = new Set(idsProducto);
+        const cambiados = [...idsProducto.filter((v) => !antes.has(v)), ...vehiculosAntes.filter((v) => !despues.has(v))];
+        await this.assertVehiculosEnAsignacion({ userId: idUser, idCliente: idClienteToken, rol }, cambiados);
       }
 
       const geocercaRepo = queryRunner.manager.getRepository(Geocercas);
@@ -449,6 +537,7 @@ export class GeocercasService {
       }
 
       await queryRunner.commitTransaction();
+      this.refrescarVehiculos([...vehiculosAntes, ...idsProducto]);
 
       await this.bitacoraLogger.logToBitacora(
         'Geocercas',
@@ -492,10 +581,13 @@ export class GeocercasService {
   ): Promise<ApiCrudResponse> {
     try {
       const entity = await this.findVisibleOrFail(id, idClienteToken, rol);
+      await this.assertPermisoGeocercas(rol, Number(entity.idCliente));
       const estatusAnterior = Number(entity.estatus) === 1 ? 1 : 0;
       const estatus = estatusAnterior === 1 ? 0 : 1;
       entity.estatus = estatus;
-      const saved = await this.repository.save(entity);
+      const { productosGeocerca: _ligas, ...datos } = entity;
+      const saved = await this.repository.save(datos as Geocercas);
+      this.refrescarVehiculos(this.vehiculosActivos(entity));
 
       await this.bitacoraLogger.logToBitacora(
         'Geocercas',
@@ -539,9 +631,11 @@ export class GeocercasService {
       const entity = await this.findVisibleOrFail(id, idClienteToken, rol);
       const nombre = entity.nombre;
       const idEliminado = Number(entity.id);
+      const vehiculos = this.vehiculosActivos(entity);
 
       // ProductosGeocerca (y la vieja UsuariosGeocerca) se eliminan en cascada por FK
       await this.repository.delete({ id: idEliminado });
+      this.refrescarVehiculos(vehiculos);
 
       await this.bitacoraLogger.logToBitacora(
         'Geocercas',
@@ -564,6 +658,67 @@ export class GeocercasService {
         `Error al eliminar geocerca ID: ${id}`,
         'DELETE',
         { id },
+        idUser,
+        EnumModulos.GEOCERCAS,
+        EstatusEnumBitcora.ERROR,
+        (error as Error)?.message,
+      );
+      if (error instanceof HttpException) throw error;
+      throw new BadRequestException((error as Error)?.message);
+    }
+  }
+
+  /**
+   * Asocia (`agregar = true`) o quita un solo vehículo sin mandar la lista
+   * completa: dos usuarios que cambian vehículos distintos no se pisan.
+   */
+  async cambiarVehiculo(
+    id: number,
+    idProducto: number,
+    agregar: boolean,
+    idClienteToken: number,
+    rol: number,
+    idUser: number,
+  ): Promise<ApiCrudResponse> {
+    const accion = agregar ? 'asoció' : 'quitó';
+    try {
+      const entity = await this.findVisibleOrFail(id, idClienteToken, rol);
+      const idCliente = Number(entity.idCliente);
+      await this.assertPermisoGeocercas(rol, idCliente);
+      if (agregar) await this.assertVehiculosDelCliente(idCliente, [idProducto]);
+      await this.assertVehiculosEnAsignacion({ userId: idUser, idCliente: idClienteToken, rol }, [idProducto]);
+
+      const ligasRepo = this.dataSource.getRepository(ProductosGeocerca);
+      const liga = await ligasRepo.findOne({ where: { idGeocerca: id, idProducto } });
+      const estatus = agregar ? EstatusEnum.ACTIVO : EstatusEnum.INACTIVO;
+      if (!liga) {
+        if (agregar) await ligasRepo.save(ligasRepo.create({ idGeocerca: id, idProducto, estatus }));
+      } else if (Number(liga.estatus) !== estatus) {
+        await ligasRepo.update(liga.id, { estatus });
+      }
+      this.refrescarVehiculos([idProducto]);
+
+      await this.bitacoraLogger.logToBitacora(
+        'Geocercas',
+        `Se ${accion} el vehículo ${idProducto} en la geocerca ID: ${id}`,
+        'UPDATE',
+        { id, idProducto, agregar },
+        idUser,
+        EnumModulos.GEOCERCAS,
+        EstatusEnumBitcora.SUCCESS,
+      );
+      const actual = await this.findVisibleOrFail(id, idClienteToken, rol);
+      return {
+        status: 'success',
+        message: agregar ? 'Vehículo asociado a la geocerca' : 'Vehículo quitado de la geocerca',
+        data: { id, nombre: actual.nombre, idsProducto: this.vehiculosActivos(actual) } as ApiCrudResponse["data"],
+      };
+    } catch (error) {
+      await this.bitacoraLogger.logToBitacora(
+        'Geocercas',
+        `Error: no se ${accion} el vehículo ${idProducto} en la geocerca ID: ${id}`,
+        'UPDATE',
+        { id, idProducto, agregar },
         idUser,
         EnumModulos.GEOCERCAS,
         EstatusEnumBitcora.ERROR,

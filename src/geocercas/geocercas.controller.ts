@@ -32,7 +32,7 @@ import { ApiCrudResponse, ApiResponseCommon } from 'src/common/ApiResponse';
 import { JwtAuthGuard } from 'src/guard/jwt-auth.guard';
 import { RolesGuard } from 'src/guard/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import { EstatusEnum } from 'src/common/estatus.enum';
+import { EnumRoles, EstatusEnum } from 'src/common/estatus.enum';
 
 const ITEM_EXAMPLE = {
   id: 1,
@@ -78,14 +78,19 @@ export class GeocercasController {
       'Alta con `estatus = ACTIVO (1)`.',
       '',
       '**idCliente:**',
-      '- Roles **Cliente (6)** y **Usuario (9):** se toma del JWT (se ignora el body).',
-      '- Resto de roles: obligatorio en body y debe estar en el alcance del rol.',
+      '- Accesos del cliente (6, 7, 9…): opcional; por defecto el cliente del token, o uno de sus clientes hijos.',
+      '- Roles de alcance global: si se omite, se toma del dueño de `idsProducto` (todos de un solo cliente); sin vehículos o de clientes distintos, 400.',
+      '- Siempre dentro del alcance del rol (403).',
       '',
-      '**idProducto:** vehículo al que aplica (opcional, del mismo cliente); la geocerca sigue al vehículo aunque cambie el equipo. `idInstalacion` es obsoleto: toma el vehículo de esa instalación. En las respuestas `idInstalacion` es la instalación activa del vehículo (GPS primero).',
+      '**idProducto / idInstalacion / usuariosIds:** obsoletos; usar `idsProducto`. La geocerca sigue al vehículo aunque cambie el equipo; en las respuestas `idInstalacion` es la instalación activa del vehículo (GPS primero).',
       '',
-      '**usuariosIds:**',
-      '- Roles **Cliente (6)** y **Usuario (9):** opcional; si se omite o `[]`, se vincula el usuario del token.',
-      '- Resto de roles: obligatorio, al menos un usuario.',
+      '**Geometría:** solo GeoJSON `Polygon` o `MultiPolygon` en `[lng, lat]`: anillos cerrados, al menos 3 puntos distintos, máximo 200 vértices, lng −180…180 y lat −90…90. Un círculo se manda ya como Polygon. Si no cumple: 400 `{ message, codigo: \'GEOMETRIA_INVALIDA\' }`. Todos los polígonos de un MultiPolygon cuentan como una sola zona.',
+      '',
+      '**Permiso:** los roles **Cliente (6)**, **Operador (7)** y **Usuario (9)** solo escriben geocercas si el cliente de la geocerca tiene `GeocercasApp` (lo enciende operación en `PATCH /geocercas/permiso-app/:idCliente`); si no, 403 `{ message, codigo: \'GEOCERCAS_NO_HABILITADAS\' }`.',
+      '',
+      '**Vehículos:** `idsProducto` es la lista definitiva; cada vehículo debe ser del cliente de la geocerca o de sus hijos. Los roles 7 y 9 solo agregan o quitan vehículos de sus instalaciones asignadas (403 `VEHICULO_FUERA_DE_ALCANCE`). Para uno solo: `POST`/`DELETE /geocercas/:id/productos/:idProducto`.',
+      '',
+      'Al guardar se reenvía `monitoreo:actualizacion` de los vehículos afectados (su texto `geocercas`).',
     ].join('\n'),
   })  @ApiBody({ type: CreateGeocercaDto })
   @ApiCreatedResponse({ description: 'Creado correctamente' })
@@ -178,11 +183,41 @@ export class GeocercasController {
     );
   }
 
+  @Post(':id/productos/:idProducto')
+  @ApiOperation({
+    summary: 'Asociar un vehículo a la geocerca',
+    description: 'Agrega un solo vehículo sin mandar la lista completa (no pisa los cambios de otro usuario). Mismas reglas que `idsProducto`: vehículo del cliente de la geocerca o de sus hijos (400), roles 7/9 solo sus instalaciones (403 `VEHICULO_FUERA_DE_ALCANCE`), roles 6/7/9 con el permiso del cliente (403 `GEOCERCAS_NO_HABILITADAS`). Si ya estaba, no cambia nada. Responde `data.idsProducto` con la lista vigente.',
+  })
+  @ApiParam({ name: 'id', type: Number })
+  @ApiParam({ name: 'idProducto', type: Number })
+  async agregarVehiculo(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idProducto', ParseIntPipe) idProducto: number,
+    @Request() req,
+  ): Promise<ApiCrudResponse> {
+    return this.service.cambiarVehiculo(id, idProducto, true, Number(req.user.idCliente), Number(req.user.rol), Number(req.user.userId));
+  }
+
+  @Delete(':id/productos/:idProducto')
+  @ApiOperation({
+    summary: 'Quitar un vehículo de la geocerca',
+    description: 'Quita un solo vehículo sin mandar la lista completa. Roles 7/9 solo de sus instalaciones (403 `VEHICULO_FUERA_DE_ALCANCE`); roles 6/7/9 con el permiso del cliente (403 `GEOCERCAS_NO_HABILITADAS`). Si no estaba, no cambia nada. Responde `data.idsProducto` con la lista vigente.',
+  })
+  @ApiParam({ name: 'id', type: Number })
+  @ApiParam({ name: 'idProducto', type: Number })
+  async quitarVehiculo(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idProducto', ParseIntPipe) idProducto: number,
+    @Request() req,
+  ): Promise<ApiCrudResponse> {
+    return this.service.cambiarVehiculo(id, idProducto, false, Number(req.user.idCliente), Number(req.user.rol), Number(req.user.userId));
+  }
+
   @Patch('estatus/:id')
   @ApiOperation({
     summary: 'Alternar estatus (activo ↔ inactivo)',
     description:
-      'Sin body. Intercambia `estatus` entre `1` (activo) y `0` (inactivo).',
+      'Sin body. Intercambia `estatus` entre `1` (activo) y `0` (inactivo). Es como la App «borra». Roles 6/7/9: 403 `GEOCERCAS_NO_HABILITADAS` sin el permiso del cliente.',
   })
   @ApiParam({ name: 'id', type: Number })
   @ApiOkResponse({ description: 'Estatus alternado' })
@@ -204,12 +239,16 @@ export class GeocercasController {
   @ApiOperation({
     summary: 'Actualizar geocerca',
     description: [
-      'Actualización parcial.',
-      'Roles **Cliente (6)** y **Usuario (9):** el `idCliente` queda fijado al del token.',
+      'Actualización parcial. `idCliente` cambia el cliente dentro del alcance del token (accesos del cliente: el suyo o un hijo).',
+      '`idsProducto`: omitir = no cambia; `[]` = quita todos.',
       '',
-      '**usuariosIds:** misma lógica que `permisosIds` al actualizar usuario:',
-      '- Omitir → no modifica `UsuariosGeocerca`.',
-      '- Array (incl. `[]`) → lista definitiva (reactiva / crea / desactiva).',
+      '**Geometría:** solo GeoJSON `Polygon` o `MultiPolygon` en `[lng, lat]`: anillos cerrados, al menos 3 puntos distintos, máximo 200 vértices, lng −180…180 y lat −90…90. Un círculo se manda ya como Polygon. Si no cumple: 400 `{ message, codigo: \'GEOMETRIA_INVALIDA\' }`. Todos los polígonos de un MultiPolygon cuentan como una sola zona.',
+      '',
+      '**Permiso:** los roles **Cliente (6)**, **Operador (7)** y **Usuario (9)** solo escriben geocercas si el cliente de la geocerca tiene `GeocercasApp` (lo enciende operación en `PATCH /geocercas/permiso-app/:idCliente`); si no, 403 `{ message, codigo: \'GEOCERCAS_NO_HABILITADAS\' }`.',
+      '',
+      '**Vehículos:** `idsProducto` es la lista definitiva; cada vehículo debe ser del cliente de la geocerca o de sus hijos. Los roles 7 y 9 solo agregan o quitan vehículos de sus instalaciones asignadas (403 `VEHICULO_FUERA_DE_ALCANCE`). Para uno solo: `POST`/`DELETE /geocercas/:id/productos/:idProducto`.',
+      '',
+      'Al guardar se reenvía `monitoreo:actualizacion` de los vehículos afectados (su texto `geocercas`).',
     ].join('\n'),
   })
   @ApiParam({ name: 'id', type: Number })
@@ -233,10 +272,11 @@ export class GeocercasController {
   }
 
   @Delete(':id')
+  @Roles(EnumRoles.SA, EnumRoles.DEV, EnumRoles.ADMIN, EnumRoles.JEFE_MONITOREO, EnumRoles.MONITOREO)
   @ApiOperation({
-    summary: 'Eliminar geocerca permanentemente',
+    summary: 'Eliminar geocerca permanentemente (roles 1–5)',
     description:
-      'Borrado físico de la geocerca. Las filas de `UsuariosGeocerca` asociadas se eliminan en cascada.',
+      'Borrado físico, solo operación (roles 1–5); el resto la desactiva con `PATCH /geocercas/estatus/:id`. Sus vehículos ligados se eliminan en cascada.',
   })
   @ApiParam({ name: 'id', type: Number })
   @ApiOkResponse({ description: 'Eliminada permanentemente' })
