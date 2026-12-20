@@ -8,6 +8,8 @@ import {
   Put,
   Request,
   UseGuards,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -64,6 +66,7 @@ export class ContadoresController {
   ) {}
 
   @Post('contadores')
+  @HttpCode(HttpStatus.OK)
   @AceptaLlaveApi()
   @ApiSecurity('api-key')
   @ApiOperation({
@@ -121,6 +124,7 @@ export class ContadoresController {
   }
 
   @Post('odometro')
+  @HttpCode(HttpStatus.OK)
   @AceptaLlaveApi()
   @ApiSecurity('api-key')
   @ApiOperation({

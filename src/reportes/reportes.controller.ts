@@ -1,4 +1,13 @@
-import { Body, Controller, Post, Request, Res, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Post,
+  Request,
+  Res,
+  UseGuards,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
 import type { Response } from 'express';
 import {
   ApiProduces,
@@ -43,6 +52,7 @@ export class ReportesController {
   ) {}
 
   @Post('paso-por-poi')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Dispositivos que pasaron por uno o más puntos de interés',
     description: [
@@ -96,6 +106,7 @@ export class ReportesController {
   }
 
   @Post('velocidad')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Posiciones de vehículos con velocidad mínima',
     description: [
@@ -160,6 +171,7 @@ export class ReportesController {
   }
 
   @Post('posiciones')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Posiciones por cliente y periodo',
     description: [
@@ -234,6 +246,7 @@ export class ReportesController {
   }
 
   @Post('ultima-posicion')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Última posición por cliente y periodo',
     description: [
@@ -280,6 +293,7 @@ export class ReportesController {
   }
 
   @Post('distancia')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Distancia recorrida por instalación / IMEI',
     description: [
@@ -450,6 +464,7 @@ export class ReportesController {
   }
 
   @Post('salidas-geocerca')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Reporte de salidas de geocerca',
     description: [
@@ -614,6 +629,7 @@ export class ReportesController {
   }
 
   @Post('salidas-geocerca-instalacion')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Salidas de geocerca por instalación',
     description: [
@@ -788,6 +804,7 @@ export class ReportesController {
   }
 
   @Post('salidas-geocerca-instalacion/recorrido')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Recorrido posterior a una salida de geocerca por instalación',
     description: [

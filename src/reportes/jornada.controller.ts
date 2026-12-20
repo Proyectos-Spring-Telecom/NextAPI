@@ -1,4 +1,12 @@
-import { Body, Controller, Post, Request, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Post,
+  Request,
+  UseGuards,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -98,6 +106,7 @@ export class JornadaController {
   ) {}
 
   @Post('jornada')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Jornada por unidad y día: encendido, apagado, tramos y cambios de estado',
     description: [
@@ -199,6 +208,7 @@ export class JornadaController {
   }
 
   @Post('motor')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Medición de motor on/off: ciclos de encendido y horas de motor',
     description: [
@@ -267,6 +277,7 @@ export class JornadaController {
   }
 
   @Post('flota-dia')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Flota del día: una fila por unidad y día con el resumen de jornada',
     description: [
@@ -302,6 +313,7 @@ export class JornadaController {
   }
 
   @Post('paradas')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Paradas por unidad: duración, motor y lugar',
     description: [
@@ -380,6 +392,7 @@ export class JornadaController {
   }
 
   @Post('geocercas/eventos')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Entradas y salidas de geocerca por unidad, con el tiempo dentro',
     description: [

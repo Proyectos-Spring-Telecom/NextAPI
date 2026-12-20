@@ -1,4 +1,12 @@
-import { Body, Controller, Post, Request, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Post,
+  Request,
+  UseGuards,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -24,6 +32,7 @@ export class ProductosClienteController {
   constructor(private readonly service: ProductosClienteService) {}
 
   @Post('productos-cliente')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Productos del cliente con su última ubicación',
     description: [
