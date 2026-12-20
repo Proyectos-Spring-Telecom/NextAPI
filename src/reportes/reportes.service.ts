@@ -97,7 +97,10 @@ import {
   type MotivoDescarteKm,
 } from 'src/utils/km-recorrido.util';
 import { redondearKm } from 'src/utils/recorrido.utils';
+import { IndicePoi } from './helpers/indice-poi.helpers';
+import { MAX_DIAS_JORNADA } from './dto/jornada.dto';
 import {
+  diasDelPeriodo,
   fechaDeMs,
   HORAS_PREVIAS_JORNADA,
   msDeFecha,
@@ -180,46 +183,6 @@ export type DispositivoPasoPoiItem = {
   ultimaDeteccion: Date | string;
 } & ProductoPlanoPasoPoi;
 
-/** Fila plana: instalación + producto (sin inmueble) + campos de Posiciones. */
-export type PosicionPasoPoiItem = {
-  idInstalacion: number;
-  idDispositivo: number;
-  imei: string;
-  numeroSerie: string | null;
-
-  idPosicion: number;
-  lat: number;
-  lng: number;
-  estado: number | null;
-  fechaHora: Date | string;
-  velocidad: number | null;
-  direccion: number | null;
-  odometro: number | null;
-  ignicion: number | null;
-  alarma1: number | null;
-  alarma2: number | null;
-  energia: number | null;
-  idEvento: number | null;
-  idFoto: number | null;
-  fhRegistro: Date | string | null;
-  bateria: number | null;
-  alimentacion: number | null;
-  gps: number | null;
-  gsm: number | null;
-  movimiento: number | null;
-  combustible: number | null;
-  idFoto1: number | null;
-  idFoto2: number | null;
-  idFoto3: number | null;
-  idVideo1: number | null;
-  idVideo2: number | null;
-  idVideo3: number | null;
-  /** 0 GPS, 1 WiFi, 2 antena, 3 última válida; null = no informado. */
-  fuentePosicion: number | null;
-  /** Radio (m) de una ubicación aproximada. */
-  radioM: number | null;
-} & ProductoPlanoPasoPoi;
-
 export type PasoPorPoiPuntoItem = {
   idPuntoInteres: number;
   nombrePuntoInteres: string;
@@ -229,7 +192,6 @@ export type PasoPorPoiPuntoItem = {
   totalDispositivos: number;
   totalPosiciones: number;
   dispositivos: DispositivoPasoPoiItem[];
-  posiciones: PosicionPasoPoiItem[];
 };
 
 export type PasoPorPoiResult = {
@@ -766,7 +728,7 @@ function productoPlanoVacio(): ProductoPlanoPasoPoi {
 }
 
 function pickProducto(
-  c: InstalacionCandidata | PosicionPasoPoiItem,
+  c: InstalacionCandidata,
 ): ProductoPlanoPasoPoi {
   return {
     idProducto: c.idProducto,
@@ -926,6 +888,12 @@ export class ReportesService {
         );
       }
 
+      if (diasDelPeriodo(fechaInicio.slice(0, 10), fechaFinal.slice(0, 10)).length > MAX_DIAS_JORNADA) {
+        throw new BadRequestException(
+          `El periodo no puede pasar de ${MAX_DIAS_JORNADA} días`,
+        );
+      }
+
       const idsPoi = this.normalizeIds(dto.idsPuntoInteres);
       if (!idsPoi?.length) {
         throw new BadRequestException(
@@ -949,52 +917,24 @@ export class ReportesService {
           ? []
           : await this.cargarInstalacionesCandidatas(alcance, idsFiltro);
 
-      const puntos: PasoPorPoiPuntoItem[] = [];
+      const porPoi = candidatos.length
+        ? await this.dispositivosPorPoi(candidatos, pois, fechaInicio, fechaFinal)
+        : new Map<number, DispositivoPasoPoiItem[]>();
       const dispositivosUnicos = new Set<number>();
-
-      if (!candidatos.length) {
-        for (const poi of pois) {
-          puntos.push({
-            idPuntoInteres: poi.id,
-            nombrePuntoInteres: poi.nombre,
-            lat: poi.lat,
-            lng: poi.lng,
-            radioMetros: poi.radioMetros,
-            totalDispositivos: 0,
-            totalPosiciones: 0,
-            dispositivos: [],
-            posiciones: [],
-          });
-        }
-      } else {
-        for (const poi of pois) {
-          const posiciones = await this.consultarPosicionesPorRadio({
-            candidatos,
-            lat: poi.lat,
-            lng: poi.lng,
-            radioMetros: poi.radioMetros,
-            fechaInicio,
-            fechaFinal,
-          });
-          const dispositivos = this.agregarDispositivosDesdePosiciones(
-            posiciones,
-          );
-          for (const d of dispositivos) {
-            dispositivosUnicos.add(d.idDispositivo);
-          }
-          puntos.push({
-            idPuntoInteres: poi.id,
-            nombrePuntoInteres: poi.nombre,
-            lat: poi.lat,
-            lng: poi.lng,
-            radioMetros: poi.radioMetros,
-            totalDispositivos: dispositivos.length,
-            totalPosiciones: posiciones.length,
-            dispositivos,
-            posiciones,
-          });
-        }
-      }
+      const puntos: PasoPorPoiPuntoItem[] = pois.map((poi) => {
+        const dispositivos = porPoi.get(poi.id) ?? [];
+        dispositivos.forEach((d) => dispositivosUnicos.add(d.idDispositivo));
+        return {
+          idPuntoInteres: poi.id,
+          nombrePuntoInteres: poi.nombre,
+          lat: poi.lat,
+          lng: poi.lng,
+          radioMetros: poi.radioMetros,
+          totalDispositivos: dispositivos.length,
+          totalPosiciones: dispositivos.reduce((n, d) => n + d.cantidadPosiciones, 0),
+          dispositivos,
+        };
+      });
 
       return {
         data: {
@@ -3787,129 +3727,108 @@ export class ReportesService {
       .filter((r) => Number.isFinite(r.idInstalacion));
   }
 
-  private async consultarPosicionesPorRadio(args: {
-    candidatos: InstalacionCandidata[];
-    lat: number;
-    lng: number;
-    radioMetros: number;
-    fechaInicio: string;
-    fechaFinal: string;
-  }): Promise<PosicionPasoPoiItem[]> {
-    const { candidatos, lat, lng, radioMetros, fechaInicio, fechaFinal } =
-      args;
-
+  /**
+   * Dispositivos que pasaron por cada punto de interés (Paso por punto): lee
+   * las posiciones del periodo una sola vez, en streaming y solo dentro del
+   * recuadro de todos los puntos, y las cruza en memoria con un índice
+   * espacial. Antes era una consulta por punto (4,586 puntos ≈ 2 h).
+   */
+  private async dispositivosPorPoi(
+    candidatos: InstalacionCandidata[],
+    pois: PoiNorm[],
+    fechaInicio: string,
+    fechaFinal: string,
+  ): Promise<Map<number, DispositivoPasoPoiItem[]>> {
+    const salida = new Map<number, DispositivoPasoPoiItem[]>();
     const porTramo = await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal);
-    if (!porTramo.length) return [];
-    const enTramos = condicionTramos('p', porTramo.map((c) => c.tramo));
+    const validos = pois.filter(
+      (p) => Number.isFinite(p.lat) && Number.isFinite(p.lng) && p.radioMetros >= 0,
+    );
+    if (!porTramo.length || !validos.length) return salida;
 
-    const metrosPorGradoLat = 111_320;
-    const cosLat = Math.cos((lat * Math.PI) / 180);
-    const metrosPorGradoLng = Math.max(metrosPorGradoLat * Math.abs(cosLat), 1);
-    const deltaLat = radioMetros / metrosPorGradoLat;
-    const deltaLng = radioMetros / metrosPorGradoLng;
-
-    const rows = await this.instalacionesRepo.manager
-      .getRepository(Posiciones)
-      .createQueryBuilder('p')
-      .select([
-        'p.id AS idPosicion',
-        'CAST(p.imei AS CHAR) AS imei',
-        'p.lat AS lat',
-        'p.lng AS lng',
-        'p.estado AS estado',
-        'p.fechaHora AS fechaHora',
-        'p.velocidad AS velocidad',
-        'p.direccion AS direccion',
-        'p.odometro AS odometro',
-        'p.ignicion AS ignicion',
-        'p.alarma1 AS alarma1',
-        'p.alarma2 AS alarma2',
-        'p.energia AS energia',
-        'p.idEvento AS idEvento',
-        'p.idFoto AS idFoto',
-        'p.fhRegistro AS fhRegistro',
-        'p.bateria AS bateria',
-        'p.alimentacion AS alimentacion',
-        'p.gps AS gps',
-        'p.gsm AS gsm',
-        'p.movimiento AS movimiento',
-        'p.combustible AS combustible',
-        'p.idFoto1 AS idFoto1',
-        'p.idFoto2 AS idFoto2',
-        'p.idFoto3 AS idFoto3',
-        'p.idVideo1 AS idVideo1',
-        'p.idVideo2 AS idVideo2',
-        'p.idVideo3 AS idVideo3',
-        'p.fuentePosicion AS fuentePosicion',
-        'p.radioM AS radioM',
-      ])
-      .where(enTramos.sql, enTramos.params)
-      .andWhere('p.lat BETWEEN :latMin AND :latMax', {
-        latMin: lat - deltaLat,
-        latMax: lat + deltaLat,
-      })
-      .andWhere('p.lng BETWEEN :lngMin AND :lngMax', {
-        lngMin: lng - deltaLng,
-        lngMax: lng + deltaLng,
-      })
-      .andWhere(
-        `(6371000 * ACOS(LEAST(1, GREATEST(-1,
-          COS(RADIANS(:poiLat)) * COS(RADIANS(p.lat))
-          * COS(RADIANS(p.lng) - RADIANS(:poiLng))
-          + SIN(RADIANS(:poiLat)) * SIN(RADIANS(p.lat))
-        )))) <= :radioMetros`,
-        { poiLat: lat, poiLng: lng, radioMetros },
-      )
-      .orderBy('p.fechaHora', 'DESC')
-      .addOrderBy('p.id', 'DESC')
-      .getRawMany<Record<string, unknown>>();
-
-    const result: PosicionPasoPoiItem[] = [];
-    for (const row of rows) {
-      const imei = String(row.imei ?? '').trim();
-      const cand = ubicarCandidata(porTramo, imei, row.fechaHora);
-      if (!cand) continue;
-
-      result.push({
-        idInstalacion: cand.idInstalacion,
-        idDispositivo: cand.idDispositivo,
-        imei: cand.imei,
-        numeroSerie: cand.numeroSerie,
-        ...pickProducto(cand),
-
-        idPosicion: Number(row.idPosicion),
-        lat: Number(row.lat),
-        lng: Number(row.lng),
-        estado: num(row.estado),
-        fechaHora: row.fechaHora as Date | string,
-        velocidad: num(row.velocidad),
-        direccion: num(row.direccion),
-        odometro: num(row.odometro),
-        ignicion: num(row.ignicion),
-        alarma1: num(row.alarma1),
-        alarma2: num(row.alarma2),
-        energia: num(row.energia),
-        idEvento: num(row.idEvento),
-        idFoto: num(row.idFoto),
-        fhRegistro: (row.fhRegistro as Date | string | null) ?? null,
-        bateria: num(row.bateria),
-        alimentacion: num(row.alimentacion),
-        gps: num(row.gps),
-        gsm: num(row.gsm),
-        movimiento: num(row.movimiento),
-        combustible: num(row.combustible),
-        idFoto1: num(row.idFoto1),
-        idFoto2: num(row.idFoto2),
-        idFoto3: num(row.idFoto3),
-        idVideo1: num(row.idVideo1),
-        idVideo2: num(row.idVideo2),
-        idVideo3: num(row.idVideo3),
-        fuentePosicion: num(row.fuentePosicion),
-        radioM: num(row.radioM),
-      });
+    const indice = new IndicePoi(validos);
+    const margen = (p: PoiNorm) => ({
+      dLat: p.radioMetros / 111_320,
+      dLng: p.radioMetros / Math.max(111_320 * Math.abs(Math.cos((p.lat * Math.PI) / 180)), 1),
+    });
+    let latMin = Infinity, latMax = -Infinity, lngMin = Infinity, lngMax = -Infinity;
+    for (const p of validos) {
+      const { dLat, dLng } = margen(p);
+      latMin = Math.min(latMin, p.lat - dLat);
+      latMax = Math.max(latMax, p.lat + dLat);
+      lngMin = Math.min(lngMin, p.lng - dLng);
+      lngMax = Math.max(lngMax, p.lng + dLng);
     }
 
-    return result;
+    type Acum = { item: DispositivoPasoPoiItem; primeraMs: number; ultimaMs: number };
+    const acumulado = new Map<number, Map<number, Acum>>();
+    const cond = condicionTramosPosicional('p', porTramo.map((c) => c.tramo));
+    const runner = this.instalacionesRepo.manager.connection.createQueryRunner();
+    try {
+      const filas = await runner.stream(
+        `SELECT CAST(p.Imei AS CHAR) AS imei, p.Lat AS lat, p.Lng AS lng, p.FechaHora AS fechaHora
+           FROM Posiciones p
+          WHERE ${cond.sql}
+            AND p.Lat BETWEEN ? AND ? AND p.Lng BETWEEN ? AND ?`,
+        [...cond.params, latMin, latMax, lngMin, lngMax],
+      );
+      for await (const row of filas as AsyncIterable<Record<string, unknown>>) {
+        const dentro = indice.dentro(Number(row.lat), Number(row.lng));
+        if (!dentro.length) continue;
+        const imei = String(row.imei ?? '').trim();
+        const cand = ubicarCandidata(porTramo, imei, row.fechaHora);
+        if (!cand) continue;
+        const fecha = row.fechaHora as Date | string;
+        const ms = new Date(fecha).getTime();
+        for (const poi of dentro) {
+          let dePoi = acumulado.get(poi.id);
+          if (!dePoi) acumulado.set(poi.id, (dePoi = new Map()));
+          const previo = dePoi.get(cand.idDispositivo);
+          if (!previo) {
+            dePoi.set(cand.idDispositivo, {
+              primeraMs: ms,
+              ultimaMs: ms,
+              item: {
+                idInstalacion: cand.idInstalacion,
+                idDispositivo: cand.idDispositivo,
+                imei: cand.imei,
+                numeroSerie: cand.numeroSerie,
+                ...pickProducto(cand),
+                cantidadPosiciones: 1,
+                primeraDeteccion: fecha,
+                ultimaDeteccion: fecha,
+              },
+            });
+            continue;
+          }
+          previo.item.cantidadPosiciones += 1;
+          if (ms < previo.primeraMs) {
+            previo.primeraMs = ms;
+            previo.item.primeraDeteccion = fecha;
+          }
+          if (ms > previo.ultimaMs) {
+            // La unidad de la detección más reciente (tras un cambio de vehículo).
+            previo.ultimaMs = ms;
+            previo.item = {
+              ...previo.item,
+              idInstalacion: cand.idInstalacion,
+              numeroSerie: cand.numeroSerie,
+              ...pickProducto(cand),
+              ultimaDeteccion: fecha,
+            };
+          }
+        }
+      }
+    } finally {
+      await runner.release();
+    }
+    for (const [idPoi, dePoi] of acumulado) {
+      salida.set(
+        idPoi,
+        [...dePoi.values()].map((a) => a.item).sort((x, y) => x.idInstalacion - y.idInstalacion),
+      );
+    }
+    return salida;
   }
 
   private async consultarPosicionesPorPeriodo(args: {
@@ -4176,55 +4095,5 @@ export class ReportesService {
     }
 
     return result;
-  }
-
-  private agregarDispositivosDesdePosiciones(
-    posiciones: PosicionPasoPoiItem[],
-  ): DispositivoPasoPoiItem[] {
-    const byDevice = new Map<
-      number,
-      {
-        item: DispositivoPasoPoiItem;
-        primera: Date | string;
-        ultima: Date | string;
-        count: number;
-      }
-    >();
-
-    for (const pos of posiciones) {
-      const prev = byDevice.get(pos.idDispositivo);
-      if (!prev) {
-        byDevice.set(pos.idDispositivo, {
-          count: 1,
-          primera: pos.fechaHora,
-          ultima: pos.fechaHora,
-          item: {
-            idInstalacion: pos.idInstalacion,
-            idDispositivo: pos.idDispositivo,
-            imei: pos.imei,
-            numeroSerie: pos.numeroSerie,
-            ...pickProducto(pos),
-            cantidadPosiciones: 1,
-            primeraDeteccion: pos.fechaHora,
-            ultimaDeteccion: pos.fechaHora,
-          },
-        });
-        continue;
-      }
-      prev.count += 1;
-      if (String(pos.fechaHora) < String(prev.primera)) {
-        prev.primera = pos.fechaHora;
-      }
-      if (String(pos.fechaHora) > String(prev.ultima)) {
-        prev.ultima = pos.fechaHora;
-      }
-      prev.item.cantidadPosiciones = prev.count;
-      prev.item.primeraDeteccion = prev.primera;
-      prev.item.ultimaDeteccion = prev.ultima;
-    }
-
-    return [...byDevice.values()]
-      .map((v) => v.item)
-      .sort((a, b) => a.idInstalacion - b.idInstalacion);
   }
 }

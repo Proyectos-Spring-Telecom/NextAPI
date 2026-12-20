@@ -57,12 +57,16 @@ export class ReportesController {
       '  - `placa` / `economico` → busca en `Vehiculos`.',
       '  - Sin `filtro` → todas las instalaciones **activas** del cliente con dispositivo e IMEI.',
       '  - Con filtro sin coincidencias → respuesta vacía (0 dispositivos/posiciones).',
+      '- Periodo de hasta 31 días.',
       '',
       '**Respuesta:** `data.puntos[]` (detalle por POI) y `data.totalDispositivosUnicos`',
       '(unión de dispositivos que pasaron por al menos un POI).',
-      'En cada POI: `dispositivos` (resumen) y `posiciones` (filas planas con campos de',
-      '`Posiciones` + producto: base + vehículo (placa/eco/marca/modelo/anio/foto)',
-      '+ activo + persona; sin atributos de inmueble).',
+      'En cada POI: `totalDispositivos`, `totalPosiciones` y `dispositivos[]` (producto: base +',
+      'vehículo (placa/eco/marca/modelo/anio/foto) + activo + persona; `cantidadPosiciones`,',
+      '`primeraDeteccion`, `ultimaDeteccion`). Sin el detalle de posiciones.',
+      '',
+      'Las posiciones del periodo se leen una vez y se cruzan con todos los puntos:',
+      'el tiempo casi no depende del número de puntos.',
       '',
       '**Exclusiones:** tipo panel de alarma (`idTipoDispositivo = 2`).',
       '',
@@ -72,7 +76,7 @@ export class ReportesController {
   @ApiBody({ type: PasoPorPoiDto })
   @ApiOkResponse({
     description:
-      'Reporte generado (`data.puntos` con `dispositivos`, `posiciones` planas + producto, y `totalDispositivosUnicos`)',
+      'Reporte generado (`data.puntos` con `dispositivos` + producto, y `totalDispositivosUnicos`)',
   })
   @ApiBadRequestResponse({
     description: 'Fechas inválidas / filtro inválido / POI de otro cliente',
