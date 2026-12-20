@@ -68,6 +68,26 @@ import {
 } from './helpers/salidas-geocerca.helpers';
 import { RecorridoSalidaGeocercaDto } from './dto/recorrido-salida-geocerca.dto';
 import { calcularDistanciaHistoricoMonitoreo } from 'src/monitoreo/helpers/monitoreo-distancia.helpers';
+import { Transform } from 'stream';
+import { pipeline } from 'stream/promises';
+import type { Response } from 'express';
+import { condicionTramosPosicional } from 'src/motor-activos/tramos-instalacion';
+import {
+  agruparConteos,
+  codificarCursorPosiciones,
+  decodificarCursorPosiciones,
+  ENCABEZADOS_CSV_POSICIONES,
+  indiceParaTotal,
+  LIMITE_POSICIONES_DEFECTO,
+  LIMITE_POSICIONES_MAX,
+  lineaCsv,
+  lineaCsvPosicion,
+  type ConteoUnidadEstado,
+  type EtiquetaUnidad,
+  type IndicePosiciones,
+  type PaginacionPosiciones,
+  type PosicionLigera,
+} from './helpers/posiciones-paginadas.helpers';
 import {
   modoCalculoKm,
   resumenComparacionKm,
@@ -295,6 +315,19 @@ export type ReportePosicionesResult = {
   fechaFinal: string;
   total: number;
   posiciones: ReportePosicionItem[];
+};
+
+/** Reporte de posiciones por páginas (docs/reporte-posiciones.md). */
+export type PosicionesPorPaginaResult = {
+  idCliente: number | null;
+  fechaInicio: string;
+  fechaFinal: string;
+  /** Solo en la primera página (sin `cursor`). */
+  total?: number;
+  /** Solo en la primera página: conteos de todo el periodo para la gráfica. */
+  resumen?: { porUnidadEstado: ConteoUnidadEstado[] };
+  posiciones: PosicionLigera[];
+  paginacion: PaginacionPosiciones;
 };
 
 /** Misma forma que el reporte de posiciones; origen `UltimaPosicion`. */
@@ -1040,48 +1073,68 @@ export class ReportesService {
     }
   }
 
+  /** Alcance, fechas y candidatas del reporte de posiciones (completo, por páginas o CSV). */
+  private async prepararPosiciones(
+    dto: ReportePosicionesDto,
+    idClienteToken: number,
+    rol: number,
+    idUsuario: number,
+  ): Promise<{
+    idCliente: number | null;
+    fechaInicio: string;
+    fechaFinal: string;
+    candidatos: InstalacionCandidata[];
+  }> {
+    const { idCliente, alcance } = await this.resolverAlcanceReporte(
+      rol,
+      idClienteToken,
+      dto.idCliente,
+    );
+
+    let fechaInicio: string;
+    let fechaFinal: string;
+    try {
+      fechaInicio = parseFechaHistorico(dto.fechaInicio);
+      fechaFinal = parseFechaHistorico(dto.fechaFinal);
+    } catch {
+      throw new BadRequestException(
+        'fechaInicio / fechaFinal tienen un formato inválido',
+      );
+    }
+    if (fechaInicio > fechaFinal) {
+      throw new BadRequestException(
+        'fechaInicio no puede ser posterior a fechaFinal',
+      );
+    }
+
+    const idsFiltro = await this.limitarPorAsignacion(
+      { userId: idUsuario, idCliente: idClienteToken, rol },
+      await this.resolverIdsInstalacionPorFiltro(
+        alcance,
+        dto.filtro,
+        dto.valores,
+      ),
+    );
+
+    const candidatos =
+      idsFiltro !== null && idsFiltro.length === 0
+        ? []
+        : await this.cargarInstalacionesCandidatas(alcance, idsFiltro);
+    return { idCliente, fechaInicio, fechaFinal, candidatos };
+  }
+
   async posiciones(
     dto: ReportePosicionesDto,
     idClienteToken: number,
     rol: number,
     idUsuario: number,
-  ): Promise<{ data: ReportePosicionesResult }> {
+  ): Promise<{ data: ReportePosicionesResult | PosicionesPorPaginaResult }> {
     try {
-      const { idCliente, alcance } = await this.resolverAlcanceReporte(
-        rol,
-        idClienteToken,
-        dto.idCliente,
-      );
-
-      let fechaInicio: string;
-      let fechaFinal: string;
-      try {
-        fechaInicio = parseFechaHistorico(dto.fechaInicio);
-        fechaFinal = parseFechaHistorico(dto.fechaFinal);
-      } catch {
-        throw new BadRequestException(
-          'fechaInicio / fechaFinal tienen un formato inválido',
-        );
+      if (dto.limite != null || dto.cursor != null) {
+        return await this.posicionesPorPagina(dto, idClienteToken, rol, idUsuario);
       }
-      if (fechaInicio > fechaFinal) {
-        throw new BadRequestException(
-          'fechaInicio no puede ser posterior a fechaFinal',
-        );
-      }
-
-      const idsFiltro = await this.limitarPorAsignacion(
-        { userId: idUsuario, idCliente: idClienteToken, rol },
-        await this.resolverIdsInstalacionPorFiltro(
-          alcance,
-          dto.filtro,
-          dto.valores,
-        ),
-      );
-
-      const candidatos =
-        idsFiltro !== null && idsFiltro.length === 0
-          ? []
-          : await this.cargarInstalacionesCandidatas(alcance, idsFiltro);
+      const { idCliente, fechaInicio, fechaFinal, candidatos } =
+        await this.prepararPosiciones(dto, idClienteToken, rol, idUsuario);
 
       if (!candidatos.length) {
         return {
@@ -1113,6 +1166,244 @@ export class ReportesService {
     } catch (error) {
       if (error instanceof HttpException) throw error;
       throw new BadRequestException((error as Error)?.message);
+    }
+  }
+
+  /**
+   * Una página del reporte de posiciones (docs/reporte-posiciones.md). La
+   * primera trae además el total y los conteos por unidad y estado de todo el
+   * periodo; las siguientes se piden con `cursor` (keyset por fecha + id).
+   */
+  private async posicionesPorPagina(
+    dto: ReportePosicionesDto,
+    idClienteToken: number,
+    rol: number,
+    idUsuario: number,
+  ): Promise<{ data: PosicionesPorPaginaResult }> {
+    const limite = Math.min(
+      LIMITE_POSICIONES_MAX,
+      Math.max(1, Math.trunc(Number(dto.limite) || LIMITE_POSICIONES_DEFECTO)),
+    );
+    const cursor = dto.cursor ? decodificarCursorPosiciones(dto.cursor) : null;
+    const { idCliente, fechaInicio, fechaFinal, candidatos } =
+      await this.prepararPosiciones(dto, idClienteToken, rol, idUsuario);
+    const porTramo = candidatos.length
+      ? await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal)
+      : [];
+
+    let indice: IndicePosiciones = cursor?.i ?? 'imei';
+    let primera: Pick<PosicionesPorPaginaResult, 'total' | 'resumen'> = {};
+    if (!cursor) {
+      const porUnidadEstado = porTramo.length ? await this.conteosPosiciones(porTramo) : [];
+      const total = porUnidadEstado.reduce((s, c) => s + c.total, 0);
+      indice = indiceParaTotal(total);
+      primera = { total, resumen: { porUnidadEstado } };
+    }
+
+    const filas = porTramo.length
+      ? await this.paginaPosiciones(porTramo, indice, cursor, limite + 1)
+      : [];
+    const hayMas = filas.length > limite;
+    const pagina = filas.slice(0, limite);
+    const ultima = pagina[pagina.length - 1];
+    return {
+      data: {
+        idCliente,
+        fechaInicio,
+        fechaFinal,
+        ...primera,
+        posiciones: pagina
+          .map((f) => f.item)
+          .filter((p): p is PosicionLigera => p != null),
+        paginacion: {
+          limite,
+          devueltas: pagina.length,
+          hayMas,
+          cursorSiguiente:
+            hayMas && ultima
+              ? codificarCursorPosiciones({ f: ultima.fechaDb, id: ultima.id, i: indice })
+              : null,
+        },
+      },
+    };
+  }
+
+  /** Etiqueta de la unidad de una candidata en su tramo. */
+  private etiquetaUnidad(c: InstalacionCandidata): EtiquetaUnidad {
+    return {
+      idInstalacion: c.idInstalacion,
+      placas: c.placaVehiculo ?? null,
+      economico: c.ecoVehiculo ?? null,
+      descripcion: c.nombreProducto ?? c.nombreActivo ?? c.inmueble ?? null,
+    };
+  }
+
+  /** Fila ligera de una posición cruda; null si no cae en ningún tramo. */
+  private posicionLigera(
+    porTramo: ReadonlyArray<CandidataEnTramo<InstalacionCandidata>>,
+    row: Record<string, unknown>,
+  ): { item: PosicionLigera | null; fechaDb: string } {
+    const fechaHora =
+      formatFechaPosicion(row.fechaHora as string | Date | null | undefined) ?? '';
+    const imei = imeiToString(row.imei);
+    const cand = imei && fechaHora ? ubicarCandidata(porTramo, imei, row.fechaHora) : null;
+    return {
+      fechaDb: fechaHora.replace('T', ' '),
+      item:
+        cand && imei
+          ? {
+              id: Number(row.id),
+              ...this.etiquetaUnidad(cand),
+              imei,
+              lat: num(row.lat),
+              lng: num(row.lng),
+              velocidad: num(row.velocidad),
+              estado: num(row.estado),
+              ignicion: num(row.ignicion),
+              fechaHora,
+            }
+          : null,
+    };
+  }
+
+  private static readonly COLUMNAS_POSICION_LIGERA =
+    'p.Id AS id, CAST(p.Imei AS CHAR) AS imei, p.Lat AS lat, p.Lng AS lng, ' +
+    'p.Velocidad AS velocidad, p.Estado AS estado, p.Ignicion AS ignicion, p.FechaHora AS fechaHora';
+
+  /**
+   * Una página por keyset (fecha DESC, id DESC). Con muchas posiciones en el
+   * periodo se fuerza el índice de fecha; con pocas, el optimizador usa el de
+   * IMEI (ver `UMBRAL_INDICE_FECHA`).
+   */
+  private async paginaPosiciones(
+    porTramo: ReadonlyArray<CandidataEnTramo<InstalacionCandidata>>,
+    indice: IndicePosiciones,
+    cursor: { f: string; id: number } | null,
+    cuantas: number,
+  ): Promise<Array<{ id: number; fechaDb: string; item: PosicionLigera | null }>> {
+    const tramos = porTramo.map((c) => c.tramo);
+    const cond = condicionTramosPosicional('p', tramos);
+    const desde = tramos.reduce((m, t) => (t.desde < m ? t.desde : m), tramos[0].desde);
+    const hasta = tramos.reduce((m, t) => (t.hasta > m ? t.hasta : m), tramos[0].hasta);
+    const params: unknown[] = [...cond.params, desde, hasta];
+    let where = `${cond.sql} AND p.FechaHora >= ? AND p.FechaHora <= ?`;
+    if (cursor) {
+      where += ' AND (p.FechaHora < ? OR (p.FechaHora = ? AND p.Id < ?))';
+      params.push(cursor.f, cursor.f, cursor.id);
+    }
+    params.push(cuantas);
+    const rows: Array<Record<string, unknown>> = await this.instalacionesRepo.manager.query(
+      `SELECT ${ReportesService.COLUMNAS_POSICION_LIGERA}
+         FROM Posiciones p ${indice === 'fecha' ? 'FORCE INDEX (IX_Posiciones_Fecha)' : ''}
+        WHERE ${where}
+        ORDER BY p.FechaHora DESC, p.Id DESC
+        LIMIT ?`,
+      params,
+    );
+    return rows.map((row) => ({ id: Number(row.id), ...this.posicionLigera(porTramo, row) }));
+  }
+
+  /**
+   * Posiciones por unidad, IMEI y estado en todo el periodo. Un IMEI con un
+   * solo tramo se cuenta en una consulta agrupada; uno con varios (pasó por
+   * otra instalación en el periodo), tramo por tramo.
+   */
+  private async conteosPosiciones(
+    porTramo: ReadonlyArray<CandidataEnTramo<InstalacionCandidata>>,
+  ): Promise<ConteoUnidadEstado[]> {
+    const porImei = new Map<string, Array<CandidataEnTramo<InstalacionCandidata>>>();
+    for (const c of porTramo) {
+      const lista = porImei.get(c.tramo.imei) ?? [];
+      lista.push(c);
+      porImei.set(c.tramo.imei, lista);
+    }
+    const filas: ConteoUnidadEstado[] = [];
+    const simples = [...porImei.values()].filter((l) => l.length === 1).map((l) => l[0]);
+    if (simples.length) {
+      const deImei = new Map(simples.map((c) => [c.tramo.imei, c]));
+      const cond = condicionTramosPosicional('p', simples.map((c) => c.tramo));
+      const rows: Array<Record<string, unknown>> = await this.instalacionesRepo.manager.query(
+        `SELECT CAST(p.Imei AS CHAR) AS imei, p.Estado AS estado, COUNT(*) AS total
+           FROM Posiciones p WHERE ${cond.sql} GROUP BY p.Imei, p.Estado`,
+        cond.params,
+      );
+      for (const r of rows) {
+        const imei = imeiToString(r.imei);
+        const c = imei ? deImei.get(imei) : undefined;
+        if (!c || !imei) continue;
+        filas.push({ ...this.etiquetaUnidad(c), imei, estado: num(r.estado), total: Number(r.total) });
+      }
+    }
+    for (const lista of porImei.values()) {
+      if (lista.length === 1) continue;
+      for (const c of lista) {
+        const cond = condicionTramosPosicional('p', [c.tramo]);
+        const rows: Array<Record<string, unknown>> = await this.instalacionesRepo.manager.query(
+          `SELECT p.Estado AS estado, COUNT(*) AS total
+             FROM Posiciones p WHERE ${cond.sql} GROUP BY p.Estado`,
+          cond.params,
+        );
+        for (const r of rows) {
+          filas.push({ ...this.etiquetaUnidad(c), imei: c.tramo.imei, estado: num(r.estado), total: Number(r.total) });
+        }
+      }
+    }
+    return agruparConteos(filas);
+  }
+
+  /**
+   * CSV de todas las posiciones del periodo (docs/reporte-posiciones.md), en
+   * streaming: no se carga en memoria. Ordenado por IMEI y fecha (el orden del
+   * índice, sin ordenar en MySQL). UTF-8 con BOM para Excel.
+   */
+  async exportarPosicionesCsv(
+    dto: ReportePosicionesDto,
+    idClienteToken: number,
+    rol: number,
+    idUsuario: number,
+    res: Response,
+  ): Promise<void> {
+    const { fechaInicio, fechaFinal, candidatos } = await this.prepararPosiciones(
+      dto,
+      idClienteToken,
+      rol,
+      idUsuario,
+    );
+    const porTramo = candidatos.length
+      ? await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal)
+      : [];
+    const nombre = `posiciones_${fechaInicio.slice(0, 10)}_${fechaFinal.slice(0, 10)}.csv`;
+    res.status(200);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
+    res.write(`\uFEFF${lineaCsv(ENCABEZADOS_CSV_POSICIONES)}`);
+    if (!porTramo.length) {
+      res.end();
+      return;
+    }
+    const cond = condicionTramosPosicional('p', porTramo.map((c) => c.tramo));
+    const runner = this.instalacionesRepo.manager.connection.createQueryRunner();
+    try {
+      const fuente = await runner.stream(
+        `SELECT ${ReportesService.COLUMNAS_POSICION_LIGERA}
+           FROM Posiciones p WHERE ${cond.sql}
+          ORDER BY p.Imei, p.FechaHora, p.Id`,
+        cond.params,
+      );
+      const aCsv = new Transform({
+        writableObjectMode: true,
+        transform: (row: Record<string, unknown>, _enc, listo) => {
+          const { item } = this.posicionLigera(porTramo, row);
+          listo(null, item ? lineaCsvPosicion(item) : '');
+        },
+      });
+      await pipeline(fuente, aCsv, res);
+    } catch (error) {
+      // Ya se mandaron encabezados: solo queda cortar la descarga.
+      this.logger.error(`CSV de posiciones interrumpido: ${(error as Error)?.message}`);
+      if (!res.writableEnded) res.destroy(error as Error);
+    } finally {
+      await runner.release();
     }
   }
 

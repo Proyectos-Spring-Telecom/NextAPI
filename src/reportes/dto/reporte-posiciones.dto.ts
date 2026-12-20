@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsString,
   Matches,
+  Max,
   Min,
   ValidateIf,
 } from 'class-validator';
@@ -89,4 +90,28 @@ export class ReportePosicionesDto {
       'fechaFinal debe ser YYYY-MM-DD, YYYY-MM-DD HH:mm:ss o ISO 8601',
   })
   fechaFinal!: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Tamaño de página (1..1000, por defecto 500). Con él o con `cursor` el reporte va **por páginas** ' +
+      '(docs/reporte-posiciones.md): filas ligeras, `resumen.porUnidadEstado` y `total` en la primera página, ' +
+      'y `paginacion`. Sin ninguno de los dos, la respuesta completa anterior (se retira cuando el front migre).',
+    example: 500,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  limite?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Cursor opaco de la página siguiente (`paginacion.cursorSiguiente`). No se construye a mano; ' +
+      'se manda con el mismo body de la primera página.',
+  })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  cursor?: string;
 }

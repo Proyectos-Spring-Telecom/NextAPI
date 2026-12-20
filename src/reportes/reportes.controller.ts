@@ -1,5 +1,7 @@
-import { Body, Controller, Post, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Post, Request, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import {
+  ApiProduces,
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiBody,
@@ -195,6 +197,35 @@ export class ReportesController {
       Number(req.user.idCliente),
       Number(req.user.rol),
       Number(req.user.userId),
+    );
+  }
+
+  @Post('posiciones/exportar')
+  @ApiOperation({
+    summary: 'CSV de posiciones del periodo (todas, en streaming)',
+    description: [
+      'Mismo body que `POST /reportes/posiciones` (`limite` y `cursor` se ignoran).',
+      'Descarga `text/csv` UTF-8 con BOM: fecha y hora, placas, económico, descripción, IMEI,',
+      'latitud, longitud, velocidad, estado (nombre) e ignición. Ordenado por IMEI y fecha.',
+      'Sin límite de renglones (Excel abre hasta 1,048,576). docs/reporte-posiciones.md',
+    ].join('\n'),
+  })
+  @ApiBody({ type: ReportePosicionesDto })
+  @ApiProduces('text/csv')
+  @ApiOkResponse({ description: 'Archivo CSV' })
+  @ApiBadRequestResponse({ description: 'Fechas inválidas / filtro inválido' })
+  @ApiForbiddenResponse({ description: 'Cliente fuera de alcance' })
+  async exportarPosiciones(
+    @Body() dto: ReportePosicionesDto,
+    @Request() req,
+    @Res() res: Response,
+  ): Promise<void> {
+    await this.service.exportarPosicionesCsv(
+      dto,
+      Number(req.user.idCliente),
+      Number(req.user.rol),
+      Number(req.user.userId),
+      res,
     );
   }
 
