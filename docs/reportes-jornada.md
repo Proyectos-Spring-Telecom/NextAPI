@@ -114,3 +114,10 @@ Con `page`/`limit`, `POST /reportes/distancia` calcula el reporte completo una v
 - **Sin `page` ni `limit`:** sin caché.
 
 Medido el 19/12/2026 con un cliente de 144 unidades y 3 días (96,871 renglones): la página 1 tarda 2.5 s y las siguientes 0 ms, idénticas a recalcularlas.
+
+## Jornada de toda la flota (`soloResumen`)
+
+`POST /reportes/jornada` con `soloResumen: true` manda cada día sin `tramos`, `ciclos`, `cambiosEstado` ni `eventos`: el mismo resumen que la respuesta completa, con los mismos valores. El detalle de una unidad se pide al abrirla, con `filtro: "imei"` y su IMEI en `valores`. Sin `soloResumen`, la respuesta completa.
+
+Medido el 19/12/2026 con toda la flota (400 unidades) del 16 al 18/12: la respuesta completa pesa 10.9 MB y congelaba el navegador al pintarla; con `soloResumen`, 618 KB. El detalle de la unidad con más posiciones pesa 26 KB y tarda 66 ms. El cálculo tarda lo mismo (unos 6 s): lo que baja es lo que viaja y lo que pinta el navegador.
+

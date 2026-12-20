@@ -14,7 +14,7 @@ import { JwtOLlaveApiGuard } from 'src/llaves-api/jwt-o-llave-api.guard';
 import { AceptaLlaveApi } from 'src/llaves-api/acepta-llave-api.decorator';
 import { RolesGuard } from 'src/guard/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import { GeocercasEventosDto, JornadaDto, ParadasDto } from './dto/jornada.dto';
+import { GeocercasEventosDto, JornadaDto, JornadaReporteDto, ParadasDto } from './dto/jornada.dto';
 import { GeocercasEventosService } from './geocercas-eventos.service';
 import { JornadaService, usuarioDe } from './jornada.service';
 
@@ -105,10 +105,13 @@ export class JornadaController {
       'la **línea de tiempo** (`tramos[]`) para pintar la barra del día, los **ciclos de motor**,',
       'los **cambios de `Estado`** y los **eventos** (excesos, alertas; sin los informativos).',
       '',
+      '**`soloResumen: true`:** cada día sin `tramos`, `ciclos`, `cambiosEstado` ni `eventos`, para',
+      'listar toda la flota; el detalle de una unidad se pide con `filtro: imei`.',
+      '',
       ...REGLAS,
     ].join('\n'),
   })
-  @ApiBody({ type: JornadaDto, examples: BODY_EJEMPLO })
+  @ApiBody({ type: JornadaReporteDto, examples: BODY_EJEMPLO })
   @ApiOkResponse({
     description: '`data.unidades[].jornadas[]`, una por día',
     schema: {
@@ -191,7 +194,7 @@ export class JornadaController {
   })
   @ApiForbiddenResponse({ description: 'Cliente fuera de alcance' })
   @ApiUnauthorizedResponse({ description: 'No autorizado' })
-  async jornada(@Body() dto: JornadaDto, @Request() req) {
+  async jornada(@Body() dto: JornadaReporteDto, @Request() req) {
     return this.service.jornada(dto, usuarioDe(req));
   }
 

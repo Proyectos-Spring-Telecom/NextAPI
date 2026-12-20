@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -75,6 +76,20 @@ export class JornadaDto {
   @IsString()
   @Matches(DIA_RE, { message: 'fechaFinal debe ser YYYY-MM-DD' })
   fechaFinal?: string;
+}
+
+/** Body de `POST /reportes/jornada`: el de jornada más `soloResumen`. */
+export class JornadaReporteDto extends JornadaDto {
+  @ApiPropertyOptional({
+    description:
+      'Solo el resumen de cada día (sin `tramos`, `ciclos`, `cambiosEstado` ni `eventos`), ' +
+      'para listar toda la flota. El detalle de una unidad se pide aparte con `filtro: imei` y ' +
+      'su IMEI en `valores`. Sin él, la respuesta completa.',
+    example: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  soloResumen?: boolean;
 }
 
 /** Body de paradas: el de jornada más un filtro opcional de duración. */

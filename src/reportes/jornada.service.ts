@@ -38,7 +38,8 @@ export function usuarioDe(req: {
 
 type EtiquetaUnidad = Omit<UnidadOperacion, 'puntos'>;
 
-export type JornadaUnidad = EtiquetaUnidad & { jornadas: JornadaDia[] };
+/** Con `soloResumen`, cada día sin sus listas (`ResumenJornada`). */
+export type JornadaUnidad = EtiquetaUnidad & { jornadas: Array<JornadaDia | ResumenJornada> };
 
 export type MotorUnidad = EtiquetaUnidad & {
   horasMotor: number;
@@ -70,12 +71,13 @@ export type ParadasUnidad = EtiquetaUnidad & {
 export class JornadaService {
   constructor(private readonly reportes: ReportesService) {}
 
-  async jornada(dto: ConsultaJornada, usuario: Usuario) {
+  /** `soloResumen`: sin las listas de cada día (toda la flota cabe en el navegador). */
+  async jornada(dto: ConsultaJornada & { soloResumen?: boolean }, usuario: Usuario) {
     return envolver(async () => {
       const { unidades, ...periodo } = await this.calcular(dto, usuario);
       const items: JornadaUnidad[] = unidades.map(({ unidad, jornadas }) => ({
         ...unidad,
-        jornadas,
+        jornadas: dto.soloResumen ? jornadas.map(resumenDeJornada) : jornadas,
       }));
       return { data: { ...periodo, total: items.length, unidades: items } };
     });
