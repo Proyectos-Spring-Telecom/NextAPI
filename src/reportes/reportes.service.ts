@@ -4,6 +4,7 @@ import {
   HttpException,
   Injectable,
   NotFoundException,
+  Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
@@ -67,6 +68,13 @@ import {
 } from './helpers/salidas-geocerca.helpers';
 import { RecorridoSalidaGeocercaDto } from './dto/recorrido-salida-geocerca.dto';
 import { calcularDistanciaHistoricoMonitoreo } from 'src/monitoreo/helpers/monitoreo-distancia.helpers';
+import {
+  modoCalculoKm,
+  resumenComparacionKm,
+  type ComparacionKm,
+  type FuenteKm,
+  type MotivoDescarteKm,
+} from 'src/utils/km-recorrido.util';
 import { redondearKm } from 'src/utils/recorrido.utils';
 import {
   fechaDeMs,
@@ -324,6 +332,14 @@ export type DistanciaRecorridoItem = {
   porDia: DistanciaPorDiaItem[];
   /** Orden DESC por fechaHora (más reciente primero), igual que histórico. Vacío en modo paginado (usar `filas`). */
   posiciones: DistanciaPosicionItem[];
+  /**
+   * Solo con `KM_CALCULO=nuevo` (docs/calculo-km.md): `fuente` de los km
+   * (`odometro` | `gps`) y posiciones que no sumaron, por motivo.
+   */
+  calculoKm?: {
+    fuente: FuenteKm;
+    puntosDescartados: Record<MotivoDescarteKm, number>;
+  };
 };
 
 /** Renglón ligero de la tabla (modo paginado). */
@@ -751,6 +767,8 @@ function pickProducto(
 
 @Injectable()
 export class ReportesService {
+  private readonly logger = new Logger(ReportesService.name);
+
   constructor(
     @InjectRepository(PuntosInteres)
     private readonly puntosRepo: Repository<PuntosInteres>,
@@ -1274,6 +1292,8 @@ export class ReportesService {
       const recorridos: DistanciaRecorridoItem[] = [];
       let totalDistancia = 0;
       let totalPosiciones = 0;
+      const modoKm = modoCalculoKm();
+      const comparacion: ComparacionKm[] = [];
 
       for (const pts of porRecorrido.values()) {
         const base = candPorInstalacion.get(pts[0].idInstalacion);
@@ -1285,15 +1305,34 @@ export class ReportesService {
           numeroSerie: pts[0].numeroSerie,
         };
 
-        const distancia = calcularDistanciaHistoricoMonitoreo(
-          pts.map((p) => ({
-            id: p.id,
-            lat: p.lat,
-            lng: p.lng,
-            fechaHora: p.fechaHora ?? '',
-          })),
-          { yaOrdenadoDesc: true },
-        );
+        const puntosKm = pts.map((p) => ({
+          id: p.id,
+          lat: p.lat,
+          lng: p.lng,
+          fechaHora: p.fechaHora ?? '',
+          fuentePosicion: p.fuentePosicion,
+          radioM: p.radioM,
+          odometro: p.odometro,
+        }));
+        const distancia = calcularDistanciaHistoricoMonitoreo(puntosKm, {
+          yaOrdenadoDesc: true,
+          calculo: modoKm === 'nuevo' ? 'nuevo' : 'legado',
+        });
+        if (modoKm === 'paralelo') {
+          const nuevo = calcularDistanciaHistoricoMonitoreo(puntosKm, {
+            yaOrdenadoDesc: true,
+            calculo: 'nuevo',
+          });
+          if (nuevo.calidad) {
+            comparacion.push({
+              clave: `inst ${cand.idInstalacion}`,
+              legado: distancia.totalDistanciaKm,
+              nuevo: nuevo.totalDistanciaKm,
+              fuente: nuevo.calidad.fuente,
+              descartes: nuevo.calidad.descartes,
+            });
+          }
+        }
 
         // pts viene en orden DESC: pts[i + 1] es el punto anterior en el tiempo.
         // El tramo se deriva del acumulado (sin recalcular distancias).
@@ -1330,7 +1369,19 @@ export class ReportesService {
             fechaFinal,
           ),
           posiciones: posicionesConKm,
+          ...(distancia.calidad
+            ? {
+                calculoKm: {
+                  fuente: distancia.calidad.fuente,
+                  puntosDescartados: distancia.calidad.descartes,
+                },
+              }
+            : {}),
         });
+      }
+
+      if (comparacion.length) {
+        this.logger.log(resumenComparacionKm('distancia', comparacion));
       }
 
       recorridos.sort((a, b) => a.idInstalacion - b.idInstalacion);
@@ -1487,6 +1538,9 @@ export class ReportesService {
         'p.velocidad AS velocidad',
         'p.ignicion AS ignicion',
         'p.idEvento AS idEvento',
+        'p.fuentePosicion AS fuentePosicion',
+        'p.radioM AS radioM',
+        'p.odometro AS odometro',
       ])
       .where(enTramos.sql, enTramos.params)
       .orderBy('p.fechaHora', 'ASC')
@@ -1512,6 +1566,9 @@ export class ReportesService {
         ignicion: num(row.ignicion),
         idEvento: num(row.idEvento),
         estado: num(row.estado),
+        fuentePosicion: num(row.fuentePosicion),
+        radioM: num(row.radioM),
+        odometro: num(row.odometro),
       });
     }
     return [...unidades.values()].sort((a, b) => a.idInstalacion - b.idInstalacion);

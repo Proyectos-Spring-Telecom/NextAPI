@@ -50,7 +50,7 @@ Sin el parámetro, las respuestas no cambian.
 
 - Apagada, una unidad que reporta cada 2 h sigue contando como apagada; ese hueco no es `sin_datos`.
 - **Un ciclo de motor** va del encendido al apagado. Un hueco `sin_datos` entre dos tramos encendidos queda dentro del ciclo (`sinDatosMin`).
-- **Distancia:** solo cuenta entre coordenadas medidas.
+- **Distancia:** solo cuenta entre coordenadas medidas, con las reglas de [calculo-km.md](./calculo-km.md) (sin WiFi/antena ni saltos imposibles; odómetro del equipo cuando cuadra).
 - **Equipos sin ignición** (`reportaIgnicion: false`): no tienen ciclos ni horas de motor. Para ellos se usan `primerMovimiento` y `ultimoMovimiento`.
 - **`eventos`** trae los que no son informativos (exceso, alertas, ADAS/DSM). El encendido y el apagado van en `ciclos`.
 - **`cambiosEstado`** compara cada posición con el estado con que amaneció la unidad.

@@ -725,6 +725,9 @@ export class MonitoreoService {
           lat: Number(row.lat),
           lng: Number(row.lng),
           fechaHora: row.fechaHora as Date | string,
+          fuentePosicion: row.fuentePosicion == null ? null : Number(row.fuentePosicion),
+          radioM: row.radioM == null ? null : Number(row.radioM),
+          odometro: row.odometro == null ? null : Number(row.odometro),
         })),
         { yaOrdenadoDesc: true },
       );

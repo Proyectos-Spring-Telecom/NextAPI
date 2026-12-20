@@ -25,6 +25,7 @@
 | [consumo-vehiculo-por-placa.md](./consumo-vehiculo-por-placa.md) | Consulta de vehículo por placa |
 | [consumo-socket-alarmas-paneles.md](./consumo-socket-alarmas-paneles.md) | Socket de alarmas de paneles AX PRO |
 | [webhook-shiftcontrol.md](./webhook-shiftcontrol.md) | Webhooks salientes hacia ShiftControl |
+| [calculo-km.md](./calculo-km.md) | Cálculo de km de distancia, jornada, odómetro e histórico: precisión, saltos, odómetro del equipo y modo `KM_CALCULO` |
 
 Swagger runtime: `/docs` (fuera del prefijo `/api`; ver `main.ts`).
 README general de la solución: [`../README.md`](../README.md).

@@ -1,6 +1,11 @@
 import { EnumCatEventos, nombreCatEvento } from 'src/common/cat-eventos.enum';
 import { ETIQUETAS_ESTADO_POSICION } from 'src/incidentes/incidentes-alerta.util';
 import { distanciaMetros, redondearKm } from 'src/utils/recorrido.utils';
+import {
+  calcularKmRecorrido,
+  modoCalculoKm,
+  type ResultadoKm,
+} from 'src/utils/km-recorrido.util';
 
 /**
  * Tramos de operación de una unidad (docs/fis-fiber, ruta del back §2).
@@ -29,6 +34,10 @@ export type PuntoOperacion = {
   ignicion: number | null;
   idEvento: number | null;
   estado: number | null;
+  /** Para los km (docs/calculo-km.md): origen y radio de la ubicación, odómetro. */
+  fuentePosicion?: number | null;
+  radioM?: number | null;
+  odometro?: number | null;
 };
 
 export type TramoOperacion = {
@@ -117,6 +126,11 @@ export type OpcionesJornada = {
   ahoraMs?: number;
   /** Hueco sin reportes que cuenta como `sin_datos`; por defecto se estima. */
   umbralSinDatosMin?: number;
+  /**
+   * Km del tramo que termina en cada posición (`calcularKmRecorrido`). Sin él,
+   * el cálculo legado: Haversine entre posiciones medidas consecutivas.
+   */
+  kmPorPunto?: ReadonlyMap<number, number>;
 };
 
 /** Desde esta velocidad la unidad está en movimiento (`Estado` 1 del socket). */
@@ -221,6 +235,7 @@ function lineaDeTiempo(
   desdeMs: number,
   hastaMs: number,
   umbralMs: number,
+  kmPorPunto?: ReadonlyMap<number, number>,
 ): Intervalo[] {
   const salida: Intervalo[] = [];
   let ign: number | null = null;
@@ -250,8 +265,9 @@ function lineaDeTiempo(
 
     if (previa) {
       const hueco = ms - previa.ms;
-      const km =
-        medida(previa.p) && medida(p)
+      const km = kmPorPunto
+        ? (kmPorPunto.get(p.id) ?? 0)
+        : medida(previa.p) && medida(p)
           ? distanciaMetros(
               { lat: previa.p.lat as number, lng: previa.p.lng as number },
               { lat: p.lat as number, lng: p.lng as number },
@@ -437,7 +453,9 @@ export function armarJornada(
 
   const tramos =
     hastaMs > inicioMs
-      ? unirTramos(lineaDeTiempo(puntos, inicioMs, hastaMs, umbralMin * MS_MIN))
+      ? unirTramos(
+          lineaDeTiempo(puntos, inicioMs, hastaMs, umbralMin * MS_MIN, opciones.kmPorPunto),
+        )
       : [];
   const inicioDia = fechaDeMs(inicioMs);
   // Sin ignición (teléfono, reloj) el movimiento no dice nada del motor.
@@ -565,14 +583,35 @@ export function puntosDelDia(
   return salida;
 }
 
-/** Jornada de cada día con el mismo umbral `sin_datos` (estimado con todo el periodo). */
+/** Km de las posiciones de operación con el cálculo nuevo (docs/calculo-km.md). */
+export function kmRecorridoOperacion(puntos: readonly PuntoOperacion[]): ResultadoKm {
+  return calcularKmRecorrido(
+    puntos.map((p) => ({
+      id: p.id,
+      ms: msDeFecha(p.fechaHora),
+      lat: p.lat,
+      lng: p.lng,
+      fuentePosicion: p.fuentePosicion ?? null,
+      radioM: p.radioM ?? null,
+      odometro: p.odometro ?? null,
+    })),
+  );
+}
+
+/**
+ * Jornada de cada día con el mismo umbral `sin_datos` (estimado con todo el
+ * periodo) y los km calculados una vez sobre todo el periodo. Sin `calculo`,
+ * el vigente de `KM_CALCULO` (`paralelo` responde con el legado).
+ */
 export function jornadasDelPeriodo(
   puntos: readonly PuntoOperacion[],
   dias: readonly string[],
   ahoraMs?: number,
+  calculo: 'legado' | 'nuevo' = modoCalculoKm() === 'nuevo' ? 'nuevo' : 'legado',
 ): JornadaDia[] {
   const umbralSinDatosMin = estimarUmbralSinDatos(puntos);
+  const kmPorPunto = calculo === 'nuevo' ? kmRecorridoOperacion(puntos).kmPorPunto : undefined;
   return dias.map((dia) =>
-    armarJornada(dia, puntosDelDia(puntos, dia), { ahoraMs, umbralSinDatosMin }),
+    armarJornada(dia, puntosDelDia(puntos, dia), { ahoraMs, umbralSinDatosMin, kmPorPunto }),
   );
 }

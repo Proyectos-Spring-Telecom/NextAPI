@@ -12,10 +12,17 @@ import {
   diasDelPeriodo,
   fechaDeMs,
   jornadasDelPeriodo,
+  kmRecorridoOperacion,
   resumenDeJornada,
   type JornadaDia,
 } from './helpers/jornada.helpers';
 import { ReportesService } from './reportes.service';
+import {
+  contarDescartes,
+  modoCalculoKm,
+  resumenComparacionKm,
+  type ComparacionKm,
+} from 'src/utils/km-recorrido.util';
 import { WebhooksClienteService } from 'src/webhooks-cliente/webhooks-cliente.service';
 
 const INTERVAL_MS = 10 * 60 * 1000;
@@ -117,20 +124,36 @@ export class ResumenDiarioService implements OnModuleInit, OnModuleDestroy {
   async calcularDia(dia: string, avisar = false): Promise<number> {
     const ids = await this.reportes.idsInstalacionSistema();
     let total = 0;
+    // KM_CALCULO=paralelo: se guarda el legado y se registra cuánto daría el nuevo.
+    const comparar = modoCalculoKm() === 'paralelo';
+    const comparacion: ComparacionKm[] = [];
     for (let i = 0; i < ids.length; i += LOTE_INSTALACIONES) {
       const unidades = await this.reportes.posicionesOperacionSistema(
         ids.slice(i, i + LOTE_INSTALACIONES),
         `${dia} 00:00:00`,
         `${dia} 23:59:59`,
       );
-      const filas = unidades.map((u) => ({
-        idInstalacion: u.idInstalacion,
-        idProducto: u.idProducto,
-        jornada: jornadasDelPeriodo(u.puntos, [dia])[0],
-      }));
+      const filas = unidades.map((u) => {
+        const jornada = jornadasDelPeriodo(u.puntos, [dia])[0];
+        if (comparar && jornada.posiciones > 0) {
+          const nuevo = jornadasDelPeriodo(u.puntos, [dia], undefined, 'nuevo')[0];
+          const calidad = kmRecorridoOperacion(u.puntos);
+          comparacion.push({
+            clave: `inst ${u.idInstalacion}`,
+            legado: jornada.km,
+            nuevo: nuevo.km,
+            fuente: calidad.fuente,
+            descartes: contarDescartes(calidad.descartados),
+          });
+        }
+        return { idInstalacion: u.idInstalacion, idProducto: u.idProducto, jornada };
+      });
       await this.guardar(filas);
       if (avisar) await this.avisarJornadas(filas);
       total += filas.length;
+    }
+    if (comparacion.length) {
+      this.logger.log(resumenComparacionKm(`resumen diario ${dia}`, comparacion));
     }
     return total;
   }
