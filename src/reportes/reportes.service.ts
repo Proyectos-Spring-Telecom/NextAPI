@@ -72,6 +72,7 @@ import { Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import type { Response } from 'express';
 import { condicionTramosPosicional } from 'src/motor-activos/tramos-instalacion';
+import { CachePaginas, claveConsulta } from 'src/utils/cache-paginas.util';
 import {
   agruparConteos,
   codificarCursorPosiciones,
@@ -802,6 +803,17 @@ function pickProducto(
 export class ReportesService {
   private readonly logger = new Logger(ReportesService.name);
 
+  /**
+   * Cálculo completo de distancia paginada (docs/reportes-jornada.md, «Caché de páginas»):
+   * la página 1 calcula y guarda; las siguientes de la misma consulta y usuario
+   * lo reusan durante 5 min.
+   */
+  private readonly cacheDistancia = new CachePaginas<{
+    base: Omit<DistanciaResult, 'recorridos' | 'filas'>;
+    recorridos: DistanciaRecorridoItem[];
+    filas: DistanciaFilaItem[];
+  }>({ vigenciaMs: 5 * 60_000, maxEntradas: 6, maxRenglones: 1_500_000 });
+
   constructor(
     @InjectRepository(PuntosInteres)
     private readonly puntosRepo: Repository<PuntosInteres>,
@@ -1488,25 +1500,46 @@ export class ReportesService {
    * Misma lógica Haversine que `GET /monitoreo/:idInstalacion/historico`
    * (`calcularDistanciaHistoricoMonitoreo`: suma todos los tramos consecutivos).
    */
+  /**
+   * `enriquecer` (jornada del controlador) se aplica una vez al cálculo
+   * completo, así que las páginas en caché la traen sin recalcularla.
+   */
   async distancia(
     dto: DistanciaDto,
     idClienteToken: number,
     rol: number,
     idUsuario: number,
+    enriquecer?: (recorridos: DistanciaRecorridoItem[]) => Promise<DistanciaRecorridoItem[]>,
   ): Promise<{ data: DistanciaResult; paginated?: Paginated }> {
     try {
-      const { idCliente, alcance } = await this.resolverAlcanceReporte(
-        rol,
-        idClienteToken,
-        dto.idCliente,
-      );
-
       // Paginación opcional: sin page ni limit → respuesta completa (compatibilidad).
       const paginar = dto.page != null || dto.limit != null;
       const page = paginar ? Math.max(1, Math.trunc(Number(dto.page) || 1)) : 1;
       const limit = paginar
         ? Math.min(200, Math.max(1, Math.trunc(Number(dto.limit) || 20)))
         : 0;
+      const clave = paginar
+        ? claveConsulta({
+            idUsuario,
+            rol,
+            idClienteToken,
+            idCliente: dto.idCliente ?? null,
+            filtro: dto.filtro ?? null,
+            valores: dto.valores ?? null,
+            fechaInicio: dto.fechaInicio,
+            fechaFinal: dto.fechaFinal,
+            conJornada: !!enriquecer,
+          })
+        : null;
+      // La página 1 siempre recalcula (datos frescos); las demás reusan.
+      const guardado = clave && page > 1 ? this.cacheDistancia.obtener(clave) : undefined;
+      if (guardado) return this.paginaDistancia(guardado, page, limit);
+
+      const { idCliente, alcance } = await this.resolverAlcanceReporte(
+        rol,
+        idClienteToken,
+        dto.idCliente,
+      );
 
       let fechaInicio: string;
       let fechaFinal: string;
@@ -1552,6 +1585,7 @@ export class ReportesService {
           paginar,
           page,
           limit,
+          clave,
         );
       }
 
@@ -1686,10 +1720,11 @@ export class ReportesService {
           totalRecorridos: recorridos.length,
           totalPosiciones,
         },
-        recorridos,
+        enriquecer ? await enriquecer(recorridos) : recorridos,
         paginar,
         page,
         limit,
+        clave,
       );
     } catch (error) {
       if (error instanceof HttpException) throw error;
@@ -1962,6 +1997,7 @@ export class ReportesService {
     paginar: boolean,
     page: number,
     limit: number,
+    clave: string | null = null,
   ): { data: DistanciaResult; paginated?: Paginated } {
     if (!paginar) {
       return { data: { ...base, recorridos } };
@@ -1995,22 +2031,41 @@ export class ReportesService {
         b.idPosicion - a.idPosicion,
     );
 
-    const total = filasTodas.length;
+    const completo = {
+      base,
+      recorridos: recorridos.map((r) => ({ ...r, posiciones: [] })),
+      filas: filasTodas,
+    };
+    if (clave) this.cacheDistancia.guardar(clave, completo, filasTodas.length);
+    return this.paginaDistancia(completo, page, limit);
+  }
+
+  private paginaDistancia(
+    completo: {
+      base: Omit<DistanciaResult, 'recorridos' | 'filas'>;
+      recorridos: DistanciaRecorridoItem[];
+      filas: DistanciaFilaItem[];
+    },
+    page: number,
+    limit: number,
+  ): { data: DistanciaResult; paginated: Paginated } {
+    const total = completo.filas.length;
     const inicio = (page - 1) * limit;
     return {
       data: {
-        ...base,
-        recorridos: recorridos.map((r) => ({ ...r, posiciones: [] })),
-        filas: filasTodas.slice(inicio, inicio + limit),
+        ...completo.base,
+        recorridos: completo.recorridos,
+        filas: completo.filas.slice(inicio, inicio + limit),
       },
       paginated: {
         total,
         page,
         limit,
-        totalPages: Math.ceil(total / limit) || 0,
+        totalPages: Math.ceil(total / limit),
       },
     };
   }
+
 
   /**
    * Salidas de geocerca a partir del historial de `Posiciones`.

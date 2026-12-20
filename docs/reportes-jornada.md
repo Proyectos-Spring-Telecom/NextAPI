@@ -102,3 +102,15 @@ Sin el parámetro, las respuestas no cambian.
 - en la ficha del vehículo, el odómetro y las horas con la fecha de la última lectura y un botón "Capturar lectura";
 - una gráfica de km por día con la línea del odómetro;
 - un aviso cuando `historialCompleto` es falso.
+
+## Caché de páginas (Distancia)
+
+Con `page`/`limit`, `POST /reportes/distancia` calcula el reporte completo una vez y guarda el resultado 5 minutos, incluida la jornada si se pidió `incluirJornada`.
+
+- **Página 1:** siempre recalcula, así que una consulta nueva trae datos frescos.
+- **Páginas siguientes:** la misma consulta del mismo usuario (cliente, filtro, valores, fechas e `incluirJornada`) reusa el cálculo. Cambiar `limit` también reusa.
+- **Periodo que incluye hoy:** las páginas quedan fijas al momento de la página 1 y no se recorren cuando llegan posiciones nuevas.
+- **Memoria:** hasta 6 consultas y 1.5 millones de renglones en total. Sale primero la más vieja, y una consulta más grande no se guarda (se recalcula en cada página).
+- **Sin `page` ni `limit`:** sin caché.
+
+Medido el 19/12/2026 con un cliente de 144 unidades y 3 días (96,871 renglones): la página 1 tarda 2.5 s y las siguientes 0 ms, idénticas a recalcularlas.

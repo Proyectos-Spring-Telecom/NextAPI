@@ -26,7 +26,7 @@ import { DistanciaDto } from './dto/distancia.dto';
 import { ReporteSalidasGeocercaDto } from './dto/salidas-geocerca.dto';
 import { ReporteSalidasGeocercaInstalacionDto } from './dto/salidas-geocerca-instalacion.dto';
 import { RecorridoSalidaGeocercaDto } from './dto/recorrido-salida-geocerca.dto';
-import { ReportesService } from './reportes.service';
+import { ReportesService, type DistanciaRecorridoItem } from './reportes.service';
 import { JornadaService, usuarioDe } from './jornada.service';
 
 @ApiTags('Reportes')
@@ -417,33 +417,32 @@ export class ReportesController {
   @ApiForbiddenResponse({ description: 'Cliente fuera de alcance' })
   @ApiUnauthorizedResponse({ description: 'No autorizado' })
   async distancia(@Body() dto: DistanciaDto, @Request() req) {
-    const respuesta = await this.service.distancia(
+    // La jornada se calcula una vez con el reporte completo (y queda en la caché de páginas).
+    const conJornada = dto.incluirJornada
+      ? async (recorridos: DistanciaRecorridoItem[]): Promise<DistanciaRecorridoItem[]> => {
+          const porInstalacion = await this.jornadas.resumenPorInstalacion(
+            {
+              idCliente: dto.idCliente,
+              filtro: dto.filtro,
+              valores: dto.valores,
+              fechaInicio: dto.fechaInicio,
+              fechaFinal: dto.fechaFinal,
+            },
+            usuarioDe(req),
+          );
+          return recorridos.map((r) => ({
+            ...r,
+            jornada: porInstalacion.get(r.idInstalacion) ?? [],
+          }));
+        }
+      : undefined;
+    return this.service.distancia(
       dto,
       Number(req.user.idCliente),
       Number(req.user.rol),
       Number(req.user.userId),
+      conJornada,
     );
-    if (!dto.incluirJornada) return respuesta;
-    const porInstalacion = await this.jornadas.resumenPorInstalacion(
-      {
-        idCliente: dto.idCliente,
-        filtro: dto.filtro,
-        valores: dto.valores,
-        fechaInicio: dto.fechaInicio,
-        fechaFinal: dto.fechaFinal,
-      },
-      usuarioDe(req),
-    );
-    return {
-      ...respuesta,
-      data: {
-        ...respuesta.data,
-        recorridos: respuesta.data.recorridos.map((r) => ({
-          ...r,
-          jornada: porInstalacion.get(r.idInstalacion) ?? [],
-        })),
-      },
-    };
   }
 
   @Post('salidas-geocerca')
