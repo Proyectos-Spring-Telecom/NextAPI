@@ -318,6 +318,18 @@ export type ReportePosicionesResult = {
   posiciones: ReportePosicionItem[];
 };
 
+/**
+ * Respuesta completa del reporte de posiciones (sin `limite` ni `cursor`):
+ * filas ligeras con `lat`/`lng` en 0 sin coordenada, como antes del modo ligero.
+ */
+export type ReportePosicionesLigeroResult = {
+  idCliente: number | null;
+  fechaInicio: string;
+  fechaFinal: string;
+  total: number;
+  posiciones: Array<PosicionLigera & { lat: number; lng: number }>;
+};
+
 /** Reporte de posiciones por páginas (docs/reporte-posiciones.md). */
 export type PosicionesPorPaginaResult = {
   idCliente: number | null;
@@ -1140,7 +1152,7 @@ export class ReportesService {
     idClienteToken: number,
     rol: number,
     idUsuario: number,
-  ): Promise<{ data: ReportePosicionesResult | PosicionesPorPaginaResult }> {
+  ): Promise<{ data: ReportePosicionesLigeroResult | PosicionesPorPaginaResult }> {
     try {
       if (dto.limite != null || dto.cursor != null) {
         return await this.posicionesPorPagina(dto, idClienteToken, rol, idUsuario);
@@ -1160,11 +1172,8 @@ export class ReportesService {
         };
       }
 
-      const posiciones = await this.consultarPosicionesPorPeriodo({
-        candidatos,
-        fechaInicio,
-        fechaFinal,
-      });
+      const porTramo = await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal);
+      const posiciones = porTramo.length ? await this.posicionesLigeras(porTramo) : [];
 
       return {
         data: {
@@ -1238,6 +1247,28 @@ export class ReportesService {
         },
       },
     };
+  }
+
+  /**
+   * Todas las posiciones del periodo en filas ligeras (modo ligero de la
+   * respuesta completa), fecha DESC e id DESC; `lat`/`lng` en 0 sin coordenada.
+   */
+  private async posicionesLigeras(
+    porTramo: ReadonlyArray<CandidataEnTramo<InstalacionCandidata>>,
+  ): Promise<Array<PosicionLigera & { lat: number; lng: number }>> {
+    const cond = condicionTramosPosicional('p', porTramo.map((c) => c.tramo));
+    const rows: Array<Record<string, unknown>> = await this.instalacionesRepo.manager.query(
+      `SELECT ${ReportesService.COLUMNAS_POSICION_LIGERA}
+         FROM Posiciones p WHERE ${cond.sql}
+        ORDER BY p.FechaHora DESC, p.Id DESC`,
+      cond.params,
+    );
+    const salida: Array<PosicionLigera & { lat: number; lng: number }> = [];
+    for (const row of rows) {
+      const { item } = this.posicionLigera(porTramo, row);
+      if (item) salida.push({ ...item, lat: item.lat ?? 0, lng: item.lng ?? 0 });
+    }
+    return salida;
   }
 
   /** Etiqueta de la unidad de una candidata en su tramo. */

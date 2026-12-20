@@ -170,11 +170,11 @@ export class ReportesController {
       '  - Sin `filtro` → todas las instalaciones activas del cliente con dispositivo e IMEI.',
       '  - Con filtro sin coincidencias → respuesta vacía.',
       '',
-      '**Respuesta:** `data.posiciones[]` plano (sin JSON anidado):',
-      '- Contexto: `idInstalacion`, `idDispositivo`, `numeroSerie`.',
-      '- Producto (mismos nombres que listado de instalaciones): base + vehículo / activo /',
-      '  inmueble / persona según tipo (campos de otros tipos en `null`).',
-      '- Telemetría: campos de la tabla `Posiciones`.',
+      '**Respuesta completa** (sin `limite` ni `cursor`): `data.posiciones[]` con filas ligeras:',
+      '`id`, `idInstalacion`, `imei`, `placas`, `economico`, `descripcion`, `lat`, `lng` (0 sin',
+      'coordenada), `velocidad`, `estado`, `ignicion`, `fechaHora`; más `data.total`.',
+      '',
+      '**Por páginas** (`limite` / `cursor`): docs/reporte-posiciones.md.',
       '',
       '**Exclusiones:** tipo panel de alarma (`idTipoDispositivo = 2`).',
       '',
@@ -184,7 +184,7 @@ export class ReportesController {
   @ApiBody({ type: ReportePosicionesDto })
   @ApiOkResponse({
     description:
-      'Reporte de posiciones (`data.posiciones` plano con producto + `data.total`)',
+      'Reporte de posiciones (`data.posiciones` en filas ligeras + `data.total`)',
   })
   @ApiBadRequestResponse({
     description: 'Fechas inválidas / filtro inválido',

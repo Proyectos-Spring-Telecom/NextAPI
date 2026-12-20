@@ -2,7 +2,7 @@
 
 `POST /reportes/posiciones` con `limite` o `cursor` responde por páginas; `POST /reportes/posiciones/exportar` descarga el CSV de todo el periodo. El body es el mismo de siempre (`idCliente`, `fechaInicio`, `fechaFinal`, `filtro`, `valores`).
 
-Sin `limite` ni `cursor`, la respuesta completa anterior (unos 60 campos por posición). Se retira cuando el front use las páginas: un mes de toda la flota son más de 2 millones de posiciones y no caben en el navegador.
+Sin `limite` ni `cursor`, la respuesta completa en **modo ligero**: `data.total` y todas las posiciones en `data.posiciones[]` con los campos de una fila de página (abajo), salvo `lat`/`lng`, que llegan en 0 sin coordenada medida. Antes traía unos 60 campos por posición; con 234 unidades y 3 días pesaba 225 MB. Se retira cuando el front use las páginas: un mes de toda la flota son más de 2 millones de posiciones y no caben en el navegador.
 
 ## Páginas
 
