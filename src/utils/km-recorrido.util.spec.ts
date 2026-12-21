@@ -185,6 +185,27 @@ describe('modoCalculoKm', () => {
   });
 });
 
+describe('calcularKmRecorrido: traslados sin regreso', () => {
+  beforeEach(() => {
+    id = 0;
+  });
+
+  it('un vuelo (~690 km/h) sí suma: un activo, reloj o teléfono puede ir en avión', () => {
+    // 11.5 km por minuto durante 40 minutos, sin regreso.
+    const vuelo = Array.from({ length: 41 }, (_, i) => p(i, i * 11.5));
+    const r = calcularKmRecorrido(vuelo);
+    expect(r.totalKm).toBeCloseTo(460, 0);
+    expect(r.descartados.size).toBe(0);
+  });
+
+  it('un tramo sin regreso a más de 1,000 km/h no suma; la posición se queda', () => {
+    // 500 km en 10 minutos (3,000 km/h) y luego sigue desde ahí.
+    const r = calcularKmRecorrido([p(0, 0), p(1, 1), p(11, 501), p(12, 502)]);
+    expect(r.totalKm).toBeCloseTo(2, 1);
+    expect(contarDescartes(r.descartados)).toEqual({ impreciso: 0, salto: 1 });
+  });
+});
+
 describe('resumenComparacionKm', () => {
   it('resume totales, odómetro, descartes y mayores diferencias', () => {
     const linea = resumenComparacionKm('distancia', [

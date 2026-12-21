@@ -14,7 +14,9 @@ No modifica posiciones: solo decide cuáles suman km. Todas se siguen viendo en 
    - las ubicaciones por WiFi, antena o «última válida» (`FuentePosicion` 1, 2 y 3). Su radio es fijo, no medido, y una red mal registrada manda a la unidad a otra ciudad;
    - las posiciones con `RadioM` mayor a 100 m.
    GPS (0), la ubicación del teléfono (4, con su radio medido) y las que no informan fuente sí suman.
-2. **Saltos.** Se quita una excursión imposible de hasta 5 posiciones: la unidad salta lejos y regresa, los dos tramos a más de 200 km/h y de más de 1 km, y al volver queda a menos del 30 % del salto. Un traslado real sin regreso se conserva.
+2. **Saltos.** Se quita una excursión imposible de hasta 5 posiciones: la unidad salta lejos y regresa, los dos tramos a más de 200 km/h y de más de 1 km, y al volver queda a menos del 30 % del salto. Un traslado real sin regreso se conserva, aunque vaya en avión.
+   - **Tope de traslado:** un tramo sin regreso de más de 50 km a más de 1,000 km/h no suma (la posición se queda y sigue desde ahí). Ni un avión comercial va a esa velocidad: el equipo «apareció» en otro lado.
+   - En tramos de menos de 50 km no hay tope: hay equipos que mandan posiciones guardadas con segundos de diferencia, y el odómetro confirma esos km (un AVL perdía 19 km reales en una semana con el tope sin mínimo).
 3. **Odómetro.** Si el equipo reporta odómetro y en el periodo cuadra con el GPS filtrado, los km salen del odómetro, porque cuenta las curvas y los huecos sin reporte. Cuadra cuando se cumplen todas estas condiciones:
    - al menos el 90 % de las posiciones lo traen;
    - no se reinicia;
@@ -67,4 +69,5 @@ Una vez encendido y recalculado, se borran el cálculo legado (`distanciaLegada`
 ## Fuera de esta regla
 
 - **TrackGas 866381059451002:** su odómetro marca 39 km en la semana contra 126 km de GPS en movimiento. No cuadra, así que se usa el GPS. Cuál de los dos es correcto se revisa en el socket de TrackGas, no aquí.
-- **Teléfonos que viajan** (avión, autobús): el traslado cuenta como km, igual que el de un vehículo transportado. La regla no puede distinguirlo de un recorrido.
+- **Equipos que viajan** (activos, relojes o teléfonos en avión o autobús, o un vehículo transportado): el traslado cuenta como km. Por eso el límite de un vehículo (200 km/h) solo se usa para reconocer una excursión que va y regresa, y el de un traslado es 1,000 km/h.
+  - Ejemplo del 21/12/2026: un teléfono voló de la CDMX a Guadalajara. El GPS lo siguió a 500–690 km/h, y entre esos puntos el teléfono mandó su ubicación por WiFi, que seguía marcando el aeropuerto. El cálculo legado sumó 6,117 km por las idas y vueltas; el nuevo da 568 km (el vuelo más lo recorrido en tierra), porque la regla de precisión ya no suma las ubicaciones por WiFi.

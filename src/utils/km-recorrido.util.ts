@@ -9,7 +9,10 @@ import { distanciaMetros } from './recorrido.utils';
  *    las aproximadas con radio mayor a `RADIO_MAXIMO_M`. Se siguen mostrando.
  * 2. Saltos: se quitan las excursiones imposibles de hasta `MAX_PUNTOS_SALTO`
  *    posiciones (la unidad "salta" lejos y regresa, ambos tramos a más de
- *    `VELOCIDAD_IMPOSIBLE_KMH`). Un traslado real sin regreso se conserva.
+ *    `VELOCIDAD_IMPOSIBLE_KMH`). Un traslado real sin regreso se conserva,
+ *    aunque vaya en avión, salvo que un tramo de más de `TRASLADO_MINIMO_KM` supere
+ *    `VELOCIDAD_TRASLADO_MAX_KMH`: eso no lo alcanza nada en que viaje un
+ *    equipo, y el tramo no suma.
  * 3. Odómetro: si el equipo reporta odómetro y en el periodo cuadra con el GPS
  *    filtrado, los km salen del odómetro (cuenta curvas y huecos sin reporte).
  *
@@ -27,6 +30,19 @@ export const FUENTES_SIN_KM: ReadonlySet<number> = new Set([1, 2, 3]);
 export const RADIO_MAXIMO_M = 100;
 /** Velocidad implícita (km/h) que ningún vehículo alcanza en un tramo. */
 export const VELOCIDAD_IMPOSIBLE_KMH = 200;
+/**
+ * Tope de un traslado sin regreso (km/h): un avión comercial va a 800–950.
+ * Un vehículo pasa de 200 solo si lo transportan (o un activo, reloj o teléfono
+ * va en avión); por eso el tope de un traslado no es el de un vehículo.
+ */
+export const VELOCIDAD_TRASLADO_MAX_KMH = 1000;
+/**
+ * El tope de traslado solo aplica a tramos de más de esto (km): el equipo
+ * «aparece» en otra ciudad. En tramos cortos la causa es la hora, no la
+ * distancia: hay equipos que mandan posiciones guardadas con segundos de
+ * diferencia y el odómetro confirma esos km (análisis 21/12/2026).
+ */
+export const TRASLADO_MINIMO_KM = 50;
 /** Un tramo de salto mide al menos esto (km); evita ruido con fechas repetidas. */
 export const SALTO_MINIMO_KM = 1;
 /** Al regresar, la unidad queda a menos de esta fracción del salto. */
@@ -173,10 +189,18 @@ export function calcularKmRecorrido(puntos: readonly PuntoKm[]): ResultadoKm {
     else serie.push(p);
   });
 
+  // Traslado sin regreso más rápido que un avión: el equipo "aparece" en otro
+  // lado. La posición se queda (y es el inicio del tramo siguiente), pero no suma.
   const gps: number[] = [0];
+  const masRapidoQueAvion = new Set<number>();
   let gpsKm = 0;
   for (let i = 1; i < serie.length; i++) {
-    gps.push(km(serie[i - 1], serie[i]));
+    const d = km(serie[i - 1], serie[i]);
+    const imposibleAunEnAvion =
+      d > TRASLADO_MINIMO_KM &&
+      velocidad(d, serie[i - 1], serie[i]) > VELOCIDAD_TRASLADO_MAX_KMH;
+    if (imposibleAunEnAvion) masRapidoQueAvion.add(i);
+    gps.push(imposibleAunEnAvion ? 0 : d);
     gpsKm += gps[i];
   }
 
@@ -185,14 +209,22 @@ export function calcularKmRecorrido(puntos: readonly PuntoKm[]): ResultadoKm {
   let totalKm = 0;
   for (let i = 1; i < serie.length; i++) {
     let tramo = gps[i];
+    let delOdometro = false;
     if (usarOdometro) {
       const a = odometroDe(serie[i - 1]);
       const b = odometroDe(serie[i]);
       if (a != null && b != null && b >= a) {
         const delta = b - a;
         // Una lectura imposible del odómetro no manda: se queda el GPS.
-        if (velocidad(delta, serie[i - 1], serie[i]) <= VELOCIDAD_IMPOSIBLE_KMH) tramo = delta;
+        if (velocidad(delta, serie[i - 1], serie[i]) <= VELOCIDAD_IMPOSIBLE_KMH) {
+          tramo = delta;
+          delOdometro = true;
+        }
       }
+    }
+    if (!delOdometro && masRapidoQueAvion.has(i)) {
+      descartados.set(serie[i].id, 'salto');
+      continue;
     }
     kmPorPunto.set(serie[i].id, tramo);
     totalKm += tramo;
@@ -223,7 +255,9 @@ export function contarDescartes(
 export type ModoCalculoKm = 'legado' | 'paralelo' | 'nuevo';
 
 export function modoCalculoKm(valor = process.env.KM_CALCULO): ModoCalculoKm {
-  const v = String(valor ?? '').trim().toLowerCase();
+  const v = String(valor ?? '')
+    .trim()
+    .toLowerCase();
   return v === 'legado' || v === 'nuevo' ? v : 'paralelo';
 }
 
