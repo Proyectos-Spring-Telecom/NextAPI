@@ -1964,6 +1964,7 @@ export class ReportesService {
       .addOrderBy('p.id', 'ASC')
       .getRawMany<Record<string, unknown>>();
 
+    const sinIgnicion = await this.imeisSinIgnicion(imeis);
     for (const row of rows) {
       const imei = imeiToString(row.imei);
       if (!imei) continue;
@@ -1980,7 +1981,7 @@ export class ReportesService {
         lat: num(row.lat),
         lng: num(row.lng),
         velocidad: num(row.velocidad),
-        ignicion: num(row.ignicion),
+        ignicion: sinIgnicion.has(imei) ? null : num(row.ignicion),
         idEvento: num(row.idEvento),
         estado: num(row.estado),
         fuentePosicion: num(row.fuentePosicion),
@@ -1989,6 +1990,25 @@ export class ReportesService {
       });
     }
     return [...unidades.values()].sort((a, b) => a.idInstalacion - b.idInstalacion);
+  }
+
+  /**
+   * IMEI de teléfonos y relojes: no tienen ignición, aunque la app de teléfonos
+   * manda `Ignicion` 0 en cada posición. En la jornada su ignición va en null,
+   * para que sus tramos salgan en movimiento o detenido y no apagados (21/12/2026).
+   */
+  private async imeisSinIgnicion(imeis: string[]): Promise<Set<string>> {
+    if (!imeis.length) return new Set();
+    const rows = await this.instalacionesRepo.manager
+      .getRepository(Dispositivos)
+      .createQueryBuilder('d')
+      .select('CAST(d.imei AS CHAR)', 'imei')
+      .where('d.imei IN (:...imeis)', { imeis })
+      .andWhere('d.idTipoDispositivo IN (:...tipos)', {
+        tipos: [EnumTipoDispositivo.TELEFONO, EnumTipoDispositivo.RELOJ],
+      })
+      .getRawMany<{ imei: unknown }>();
+    return new Set(rows.map((r) => imeiToString(r.imei)).filter((x): x is string => !!x));
   }
 
   /**
