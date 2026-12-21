@@ -35,6 +35,7 @@ import { GeocercasModule } from './geocercas/geocercas.module';
 import { NumerosEmergenciaModule } from './numeros-emergencia/numeros-emergencia.module';
 import { IncidentesModule } from './incidentes/incidentes.module';
 import { ReportesModule } from './reportes/reportes.module';
+import { GeocodificacionModule } from './geocodificacion/geocodificacion.module';
 import { LlavesApiModule } from './llaves-api/llaves-api.module';
 import { WebhooksClienteModule } from './webhooks-cliente/webhooks-cliente.module';
 import { InmovilizadorModule } from './inmovilizador/inmovilizador.module';
@@ -245,6 +246,7 @@ import * as jwt from 'jsonwebtoken';
     IncidentesModule,
 
     ReportesModule,
+    GeocodificacionModule,
     LlavesApiModule,
     WebhooksClienteModule,
     InmovilizadorModule,
