@@ -129,4 +129,15 @@ export class DistanciaDto {
   @IsOptional()
   @IsBoolean()
   incluirJornada?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Solo totales y `porDia` (km por día) de cada recorrido, sin posiciones ni `filas`. Calcula por lotes ' +
+      'de unidades con memoria acotada, así que admite toda la flota y periodos largos. Ignora `page` y ' +
+      '`limit`. Úsalo cuando solo se necesitan los km (por ejemplo, el Excel de km por día).',
+    example: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  soloResumen?: boolean;
 }

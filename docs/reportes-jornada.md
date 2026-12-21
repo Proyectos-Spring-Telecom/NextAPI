@@ -110,10 +110,18 @@ Con `page`/`limit`, `POST /reportes/distancia` calcula el reporte completo una v
 - **Página 1:** siempre recalcula, así que una consulta nueva trae datos frescos.
 - **Páginas siguientes:** la misma consulta del mismo usuario (cliente, filtro, valores, fechas e `incluirJornada`) reusa el cálculo. Cambiar `limit` también reusa.
 - **Periodo que incluye hoy:** las páginas quedan fijas al momento de la página 1 y no se recorren cuando llegan posiciones nuevas.
-- **Memoria:** hasta 6 consultas y 1.5 millones de renglones en total. Sale primero la más vieja, y una consulta más grande no se guarda (se recalcula en cada página).
+- **Memoria:** hasta 6 consultas y 500 mil renglones en total. Sale primero la más vieja, y una consulta más grande no se guarda (se recalcula en cada página).
 - **Sin `page` ni `limit`:** sin caché.
 
 Medido el 19/12/2026 con un cliente de 144 unidades y 3 días (96,871 renglones): la página 1 tarda 2.5 s y las siguientes 0 ms, idénticas a recalcularlas.
+
+## Km por día de toda la flota (Distancia `soloResumen`)
+
+El detalle de `POST /reportes/distancia` (respuesta completa o paginada) guarda en memoria todas las posiciones del periodo, unos 3 KB por posición. El 21/12/2026, el Excel de Distancia del front pidió un mes de toda la flota (cliente 1, unas 1.4 millones de posiciones) y tumbó NextAPI dos veces por falta de memoria (límite de 2.2 GB).
+
+- **`soloResumen: true`:** solo totales y `porDia` de cada recorrido, sin posiciones ni `filas`. Calcula por lotes de 50 instalaciones con solo las columnas del cálculo de km (con el índice `IX_Posiciones_Imei_Fecha_Km`, que trae esas columnas, así la consulta no toca la tabla; [deploy/sql/IX_Posiciones_Imei_Fecha_Km.sql](../deploy/sql/IX_Posiciones_Imei_Fecha_Km.sql)), así que la memoria no crece con el periodo ni con la flota. Ignora `page` y `limit` y no usa la caché. Los km son los mismos que los del detalle.
+- **Tope del detalle:** sin `soloResumen`, si el periodo pasa de 250,000 posiciones responde 400 con el conteo y la sugerencia de usar `soloResumen` o acotar.
+- **De una en una:** las consultas con detalle esperan su turno, para que varias a la vez no sumen memoria.
 
 ## Jornada de toda la flota (`soloResumen`)
 

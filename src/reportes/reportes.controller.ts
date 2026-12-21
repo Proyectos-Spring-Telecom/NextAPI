@@ -35,7 +35,11 @@ import { DistanciaDto } from './dto/distancia.dto';
 import { ReporteSalidasGeocercaDto } from './dto/salidas-geocerca.dto';
 import { ReporteSalidasGeocercaInstalacionDto } from './dto/salidas-geocerca-instalacion.dto';
 import { RecorridoSalidaGeocercaDto } from './dto/recorrido-salida-geocerca.dto';
-import { ReportesService, type DistanciaRecorridoItem } from './reportes.service';
+import {
+  MAX_POSICIONES_DETALLE_DISTANCIA,
+  ReportesService,
+  type DistanciaRecorridoItem,
+} from './reportes.service';
 import { JornadaService, usuarioDe } from './jornada.service';
 
 @ApiTags('Reportes')
@@ -323,6 +327,13 @@ export class ReportesController {
       '- Con alguno → `data.filas` (renglones ligeros, orden `fechaHora` DESC) + `paginated`;',
       '  `recorridos[].posiciones` va vacío. Totales y `porDia` siempre son del periodo completo.',
       '- Sin ambos → respuesta completa como antes (uso: exportar).',
+      '',
+      '**`soloResumen: true` (opcional, recomendado para km por día):** solo totales y `porDia` de cada',
+      'recorrido, sin posiciones ni `filas`; calcula por lotes con memoria acotada. Ignora `page`/`limit`.',
+      '',
+      `**Tope del detalle:** sin \`soloResumen\`, si el periodo pasa de ${MAX_POSICIONES_DETALLE_DISTANCIA.toLocaleString('es-MX')}`,
+      'posiciones responde 400 (el detalle guarda todas las posiciones en memoria). Las consultas con detalle',
+      'se atienden de una en una.',
       '',
       '**`incluirJornada: true` (opcional):** agrega `recorridos[].jornada[]`, el resumen por día de',
       '`POST /reportes/flota-dia`. Máximo 31 días. Sin el parámetro la respuesta no cambia.',

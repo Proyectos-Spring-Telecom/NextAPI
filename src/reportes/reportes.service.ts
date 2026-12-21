@@ -324,6 +324,32 @@ export type DistanciaPorDiaItem = {
 };
 
 /** Recorrido de un IMEI / instalación en el periodo. */
+/**
+ * Distancia con detalle (respuesta completa o paginada) guarda todas las
+ * posiciones del periodo en memoria: ~3 KB por posición. Arriba de este número
+ * se rechaza con 400 y se pide `soloResumen` o un periodo más corto. El 21/12/2026
+ * un mes de toda la flota (~1.4 M de posiciones) agotó los 2.2 GB de NextAPI.
+ */
+export const MAX_POSICIONES_DETALLE_DISTANCIA = 250_000;
+
+/** Instalaciones por consulta en `soloResumen`: acota la memoria a un lote. */
+const LOTE_DISTANCIA_RESUMEN = 50;
+
+/** Lo mínimo de una posición para los km de Distancia (`soloResumen`). */
+type PuntoDistancia = {
+  idInstalacion: number;
+  idDispositivo: number;
+  numeroSerie: string | null;
+  imei: string | null;
+  id: number;
+  lat: number;
+  lng: number;
+  fechaHora: string | null;
+  odometro: number | null;
+  fuentePosicion: number | null;
+  radioM: number | null;
+};
+
 export type DistanciaRecorridoItem = {
   idInstalacion: number;
   idDispositivo: number;
@@ -786,7 +812,13 @@ export class ReportesService {
     base: Omit<DistanciaResult, 'recorridos' | 'filas'>;
     recorridos: DistanciaRecorridoItem[];
     filas: DistanciaFilaItem[];
-  }>({ vigenciaMs: 5 * 60_000, maxEntradas: 6, maxRenglones: 1_500_000 });
+  }>({ vigenciaMs: 5 * 60_000, maxEntradas: 6, maxRenglones: 2 * MAX_POSICIONES_DETALLE_DISTANCIA });
+
+  /**
+   * Una carga de detalle de Distancia a la vez (cada una puede ocupar cientos de
+   * MB); las demás esperan su turno en lugar de sumar memoria.
+   */
+  private colaDetalleDistancia: Promise<unknown> = Promise.resolve();
 
   constructor(
     @InjectRepository(PuntosInteres)
@@ -1484,7 +1516,9 @@ export class ReportesService {
   ): Promise<{ data: DistanciaResult; paginated?: Paginated }> {
     try {
       // Paginación opcional: sin page ni limit → respuesta completa (compatibilidad).
-      const paginar = dto.page != null || dto.limit != null;
+      // soloResumen: solo totales y porDia, por lotes; ignora page/limit y no usa la caché.
+      const soloResumen = dto.soloResumen === true;
+      const paginar = !soloResumen && (dto.page != null || dto.limit != null);
       const page = paginar ? Math.max(1, Math.trunc(Number(dto.page) || 1)) : 1;
       const limit = paginar
         ? Math.min(200, Math.max(1, Math.trunc(Number(dto.limit) || 20)))
@@ -1560,143 +1594,71 @@ export class ReportesService {
         );
       }
 
-      const posiciones = await this.consultarPosicionesPorPeriodo({
-        candidatos,
-        fechaInicio,
-        fechaFinal,
-      });
-
       const candPorInstalacion = new Map(
         candidatos.map((c) => [c.idInstalacion, c]),
       );
-
-      // Un recorrido por instalación y equipo: tras un cambio de dispositivo, la
-      // misma instalación aporta un recorrido por cada equipo que tuvo (§6).
-      const porRecorrido = new Map<string, ReportePosicionItem[]>();
-      for (const p of posiciones) {
-        const imei = imeiToString(p.imei) ?? p.imei ?? '';
-        if (!imei) continue;
-        const clave = `${p.idInstalacion}|${imei}`;
-        const list = porRecorrido.get(clave);
-        if (list) {
-          list.push(p);
-        } else {
-          porRecorrido.set(clave, [p]);
-        }
-      }
-
+      const modoKm = modoCalculoKm();
+      const comparacion: ComparacionKm[] = [];
       const recorridos: DistanciaRecorridoItem[] = [];
       let totalDistancia = 0;
       let totalPosiciones = 0;
-      const modoKm = modoCalculoKm();
-      const comparacion: ComparacionKm[] = [];
-
-      for (const pts of porRecorrido.values()) {
-        const base = candPorInstalacion.get(pts[0].idInstalacion);
-        if (!base) continue;
-        const cand = {
-          ...base,
-          idDispositivo: pts[0].idDispositivo,
-          imei: imeiToString(pts[0].imei) ?? base.imei,
-          numeroSerie: pts[0].numeroSerie,
-        };
-
-        const puntosKm = pts.map((p) => ({
-          id: p.id,
-          lat: p.lat,
-          lng: p.lng,
-          fechaHora: p.fechaHora ?? '',
-          fuentePosicion: p.fuentePosicion,
-          radioM: p.radioM,
-          odometro: p.odometro,
-        }));
-        const distancia = calcularDistanciaHistoricoMonitoreo(puntosKm, {
-          yaOrdenadoDesc: true,
-          calculo: modoKm === 'nuevo' ? 'nuevo' : 'legado',
-        });
-        if (modoKm === 'paralelo') {
-          const nuevo = calcularDistanciaHistoricoMonitoreo(puntosKm, {
-            yaOrdenadoDesc: true,
-            calculo: 'nuevo',
-          });
-          if (nuevo.calidad) {
-            comparacion.push({
-              clave: `inst ${cand.idInstalacion}`,
-              legado: distancia.totalDistanciaKm,
-              nuevo: nuevo.totalDistanciaKm,
-              fuente: nuevo.calidad.fuente,
-              descartes: nuevo.calidad.descartes,
-            });
-          }
-        }
-
-        // pts viene en orden DESC: pts[i + 1] es el punto anterior en el tiempo.
-        // El tramo se deriva del acumulado (sin recalcular distancias).
-        const acum = (id: number) =>
-          distancia.acumuladoKmPorId.get(id) ?? 0;
-        const posicionesConKm: DistanciaPosicionItem[] = pts.map((p, i) => {
-          const tramo =
-            i < pts.length - 1 ? acum(pts[i].id) - acum(pts[i + 1].id) : 0;
-          const tramoRedondeado = redondearKm(tramo);
-          return {
-            ...p,
-            totalDistancia: acum(p.id),
-            // Negativo solo puede venir del redondeo: se deja en 0.
-            distanciaTramo: tramoRedondeado > 0 ? tramoRedondeado : 0,
-          };
-        });
-
-        totalDistancia += distancia.totalDistanciaKm;
-        totalPosiciones += posicionesConKm.length;
-
-        recorridos.push({
-          idInstalacion: cand.idInstalacion,
-          idDispositivo: cand.idDispositivo,
-          imei: cand.imei,
-          numeroSerie: cand.numeroSerie,
-          placas: cand.placaVehiculo,
-          economico: cand.ecoVehiculo,
-          descripcion: cand.nombreProducto ?? cand.ecoVehiculo,
-          totalDistancia: distancia.totalDistanciaKm,
-          total: posicionesConKm.length,
-          porDia: this.distanciaPorDia(
-            posicionesConKm,
-            fechaInicio,
-            fechaFinal,
-          ),
-          posiciones: posicionesConKm,
-          ...(distancia.calidad
-            ? {
-                calculoKm: {
-                  fuente: distancia.calidad.fuente,
-                  puntosDescartados: distancia.calidad.descartes,
-                },
-              }
-            : {}),
-        });
-      }
-
-      if (comparacion.length) {
-        this.logger.log(resumenComparacionKm('distancia', comparacion));
-      }
-
-      recorridos.sort((a, b) => a.idInstalacion - b.idInstalacion);
-
-      return this.armarRespuestaDistancia(
-        {
-          idCliente,
+      const sumar = (pts: PuntoDistancia[] | ReportePosicionItem[], conPosiciones: boolean) => {
+        const r = this.armarRecorridoDistancia(
+          pts,
+          candPorInstalacion,
           fechaInicio,
           fechaFinal,
-          totalDistancia: redondearKm(totalDistancia),
-          totalRecorridos: recorridos.length,
-          totalPosiciones,
-        },
-        enriquecer ? await enriquecer(recorridos) : recorridos,
-        paginar,
-        page,
-        limit,
-        clave,
-      );
+          modoKm,
+          comparacion,
+          conPosiciones,
+        );
+        if (!r) return;
+        recorridos.push(r);
+        totalDistancia += r.totalDistancia;
+        totalPosiciones += r.total;
+      };
+      const responder = async () => {
+        if (comparacion.length) {
+          this.logger.log(resumenComparacionKm('distancia', comparacion));
+        }
+        recorridos.sort((a, b) => a.idInstalacion - b.idInstalacion);
+        return this.armarRespuestaDistancia(
+          {
+            idCliente,
+            fechaInicio,
+            fechaFinal,
+            totalDistancia: redondearKm(totalDistancia),
+            totalRecorridos: recorridos.length,
+            totalPosiciones,
+          },
+          enriquecer ? await enriquecer(recorridos) : recorridos,
+          paginar,
+          page,
+          limit,
+          clave,
+        );
+      };
+
+      if (soloResumen) {
+        // Por lotes de instalaciones: en memoria solo las posiciones de un lote.
+        for (const lote of lotesPorInstalacion(candidatos, LOTE_DISTANCIA_RESUMEN)) {
+          const puntos = await this.consultarPuntosDistancia(lote, fechaInicio, fechaFinal);
+          for (const pts of agruparPorRecorrido(puntos).values()) sumar(pts, false);
+        }
+        return await responder();
+      }
+
+      // Detalle: todas las posiciones en memoria → tope de tamaño y de una en una.
+      return await this.enColaDetalleDistancia(async () => {
+        await this.verificarTamanoDetalleDistancia(candidatos, fechaInicio, fechaFinal);
+        const posiciones = await this.consultarPosicionesPorPeriodo({
+          candidatos,
+          fechaInicio,
+          fechaFinal,
+        });
+        for (const pts of agruparPorRecorrido(posiciones).values()) sumar(pts, true);
+        return responder();
+      });
     } catch (error) {
       if (error instanceof HttpException) throw error;
       throw new BadRequestException((error as Error)?.message);
@@ -1925,8 +1887,181 @@ export class ReportesService {
    * (el tramo se asigna al día del punto más reciente) y completa con 0
    * todos los días del periodo para que las series compartan el eje X.
    */
+  private enColaDetalleDistancia<T>(fn: () => Promise<T>): Promise<T> {
+    const turno = this.colaDetalleDistancia.then(fn, fn);
+    this.colaDetalleDistancia = turno.catch(() => undefined);
+    return turno;
+  }
+
+  /** 400 si el detalle no cabe en memoria (`MAX_POSICIONES_DETALLE_DISTANCIA`). */
+  private async verificarTamanoDetalleDistancia(
+    candidatos: InstalacionCandidata[],
+    fechaInicio: string,
+    fechaFinal: string,
+  ): Promise<void> {
+    const porTramo = await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal);
+    if (!porTramo.length) return;
+    const enTramos = condicionTramos('p', porTramo.map((c) => c.tramo));
+    const fila = await this.instalacionesRepo.manager
+      .getRepository(Posiciones)
+      .createQueryBuilder('p')
+      .select('COUNT(*)', 'n')
+      .where(enTramos.sql, enTramos.params)
+      .getRawOne<{ n: number | string }>();
+    const n = Number(fila?.n ?? 0);
+    if (n > MAX_POSICIONES_DETALLE_DISTANCIA) {
+      throw new BadRequestException(
+        `El periodo tiene ${n.toLocaleString('es-MX')} posiciones y el detalle de Distancia admite hasta ` +
+          `${MAX_POSICIONES_DETALLE_DISTANCIA.toLocaleString('es-MX')}. Para los km por día usa ` +
+          '`soloResumen: true`; para el detalle, acorta el periodo o filtra unidades.',
+      );
+    }
+  }
+
+  /**
+   * Posiciones de un lote con solo las columnas del cálculo de km, en orden DESC
+   * dentro de cada IMEI. Fuerza `IX_Posiciones_Imei_Fecha_Km`
+   * (deploy/sql/IX_Posiciones_Imei_Fecha_Km.sql), que trae esas columnas: la
+   * consulta no toca la tabla. Sin forzarlo, con los OR de los tramos MySQL
+   * recorría toda la tabla (medido el 21/12/2026 con 100 instalaciones y 21 días:
+   * tabla completa 18 s, índice sin las columnas 15 s, solo índice 1.8 s).
+   */
+  private async consultarPuntosDistancia(
+    candidatos: InstalacionCandidata[],
+    fechaInicio: string,
+    fechaFinal: string,
+  ): Promise<PuntoDistancia[]> {
+    const porTramo = await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal);
+    if (!porTramo.length) return [];
+    const enTramos = condicionTramosPosicional('p', porTramo.map((c) => c.tramo));
+    const rows: Record<string, unknown>[] = await this.instalacionesRepo.manager.query(
+      `SELECT p.Id AS id, CAST(p.Imei AS CHAR) AS imei, p.Lat AS lat, p.Lng AS lng,
+              p.FechaHora AS fechaHora, p.Odometro AS odometro,
+              p.FuentePosicion AS fuentePosicion, p.RadioM AS radioM
+         FROM Posiciones p FORCE INDEX (IX_Posiciones_Imei_Fecha_Km)
+        WHERE ${enTramos.sql}
+        ORDER BY p.Imei, p.FechaHora DESC, p.Id DESC`,
+      enTramos.params,
+    );
+    const result: PuntoDistancia[] = [];
+    for (const row of rows) {
+      const imei = imeiToString(row.imei);
+      if (!imei) continue;
+      const cand = ubicarCandidata(porTramo, imei, row.fechaHora);
+      if (!cand) continue;
+      result.push({
+        idInstalacion: cand.idInstalacion,
+        idDispositivo: cand.idDispositivo,
+        numeroSerie: cand.numeroSerie,
+        imei,
+        id: Number(row.id),
+        lat: Number(row.lat),
+        lng: Number(row.lng),
+        fechaHora: formatFechaPosicion(row.fechaHora as string | Date | null | undefined),
+        odometro: num(row.odometro),
+        fuentePosicion: num(row.fuentePosicion),
+        radioM: num(row.radioM),
+      });
+    }
+    return result;
+  }
+
+  /**
+   * Un recorrido (instalación + equipo) con sus km. `pts` en orden DESC. Sin
+   * `conPosiciones` solo deja totales y `porDia` (las posiciones no se guardan).
+   */
+  private armarRecorridoDistancia(
+    pts: PuntoDistancia[] | ReportePosicionItem[],
+    candPorInstalacion: Map<number, InstalacionCandidata>,
+    fechaInicio: string,
+    fechaFinal: string,
+    modoKm: ReturnType<typeof modoCalculoKm>,
+    comparacion: ComparacionKm[],
+    conPosiciones: boolean,
+  ): DistanciaRecorridoItem | null {
+    const base = candPorInstalacion.get(pts[0].idInstalacion);
+    if (!base) return null;
+    const cand = {
+      ...base,
+      idDispositivo: pts[0].idDispositivo,
+      imei: imeiToString(pts[0].imei) ?? base.imei,
+      numeroSerie: pts[0].numeroSerie,
+    };
+
+    const puntosKm = (pts as PuntoDistancia[]).map((p) => ({
+      id: p.id,
+      lat: p.lat,
+      lng: p.lng,
+      fechaHora: p.fechaHora ?? '',
+      fuentePosicion: p.fuentePosicion,
+      radioM: p.radioM,
+      odometro: p.odometro,
+    }));
+    const distancia = calcularDistanciaHistoricoMonitoreo(puntosKm, {
+      yaOrdenadoDesc: true,
+      calculo: modoKm === 'nuevo' ? 'nuevo' : 'legado',
+    });
+    if (modoKm === 'paralelo') {
+      const nuevo = calcularDistanciaHistoricoMonitoreo(puntosKm, {
+        yaOrdenadoDesc: true,
+        calculo: 'nuevo',
+      });
+      if (nuevo.calidad) {
+        comparacion.push({
+          clave: `inst ${cand.idInstalacion}`,
+          legado: distancia.totalDistanciaKm,
+          nuevo: nuevo.totalDistanciaKm,
+          fuente: nuevo.calidad.fuente,
+          descartes: nuevo.calidad.descartes,
+        });
+      }
+    }
+
+    // pts viene en orden DESC: pts[i + 1] es el punto anterior en el tiempo.
+    // El tramo se deriva del acumulado (sin recalcular distancias).
+    const acum = (id: number) => distancia.acumuladoKmPorId.get(id) ?? 0;
+    const tramoDe = (i: number) => {
+      const tramo = i < pts.length - 1 ? acum(pts[i].id) - acum(pts[i + 1].id) : 0;
+      const redondeado = redondearKm(tramo);
+      // Negativo solo puede venir del redondeo: se deja en 0.
+      return redondeado > 0 ? redondeado : 0;
+    };
+    const posicionesConKm: DistanciaPosicionItem[] = conPosiciones
+      ? (pts as ReportePosicionItem[]).map((p, i) => ({
+          ...p,
+          totalDistancia: acum(p.id),
+          distanciaTramo: tramoDe(i),
+        }))
+      : [];
+    const tramos = conPosiciones
+      ? posicionesConKm
+      : pts.map((p, i) => ({ fechaHora: p.fechaHora, distanciaTramo: tramoDe(i) }));
+
+    return {
+      idInstalacion: cand.idInstalacion,
+      idDispositivo: cand.idDispositivo,
+      imei: cand.imei,
+      numeroSerie: cand.numeroSerie,
+      placas: cand.placaVehiculo,
+      economico: cand.ecoVehiculo,
+      descripcion: cand.nombreProducto ?? cand.ecoVehiculo,
+      totalDistancia: distancia.totalDistanciaKm,
+      total: pts.length,
+      porDia: this.distanciaPorDia(tramos, fechaInicio, fechaFinal),
+      posiciones: posicionesConKm,
+      ...(distancia.calidad
+        ? {
+            calculoKm: {
+              fuente: distancia.calidad.fuente,
+              puntosDescartados: distancia.calidad.descartes,
+            },
+          }
+        : {}),
+    };
+  }
+
   private distanciaPorDia(
-    posiciones: DistanciaPosicionItem[],
+    posiciones: ReadonlyArray<{ fechaHora: string | null; distanciaTramo: number }>,
     fechaInicio: string,
     fechaFinal: string,
   ): DistanciaPorDiaItem[] {
@@ -4096,4 +4231,47 @@ export class ReportesService {
 
     return result;
   }
+}
+
+/** Agrupa posiciones (en orden DESC) por recorrido: instalación + IMEI. */
+function agruparPorRecorrido<T extends { idInstalacion: number; imei: string | null }>(
+  posiciones: readonly T[],
+): Map<string, T[]> {
+  const porRecorrido = new Map<string, T[]>();
+  for (const p of posiciones) {
+    const imei = imeiToString(p.imei) ?? p.imei ?? '';
+    if (!imei) continue;
+    const clave = `${p.idInstalacion}|${imei}`;
+    const list = porRecorrido.get(clave);
+    if (list) list.push(p);
+    else porRecorrido.set(clave, [p]);
+  }
+  return porRecorrido;
+}
+
+/** Lotes de hasta `tamano` instalaciones; los equipos de una instalación van juntos. */
+export function lotesPorInstalacion<T extends { idInstalacion: number }>(
+  candidatos: readonly T[],
+  tamano: number,
+): T[][] {
+  const porInstalacion = new Map<number, T[]>();
+  for (const c of candidatos) {
+    const l = porInstalacion.get(c.idInstalacion);
+    if (l) l.push(c);
+    else porInstalacion.set(c.idInstalacion, [c]);
+  }
+  const lotes: T[][] = [];
+  let actual: T[] = [];
+  let instalaciones = 0;
+  for (const grupo of porInstalacion.values()) {
+    if (instalaciones === tamano) {
+      lotes.push(actual);
+      actual = [];
+      instalaciones = 0;
+    }
+    actual.push(...grupo);
+    instalaciones++;
+  }
+  if (actual.length) lotes.push(actual);
+  return lotes;
 }
