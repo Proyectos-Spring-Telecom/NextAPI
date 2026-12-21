@@ -128,6 +128,11 @@ export class TelemetriaHuerfanosService {
     const skip = (Math.max(page, 1) - 1) * take;
     const qb = this.repo
       .createQueryBuilder('h')
+      // Los que ya se dieron de alta después dejan de ser huérfanos aunque su fila siga.
+      .where(
+        'NOT EXISTS (SELECT 1 FROM Dispositivos d WHERE CAST(d.Imei AS CHAR) = h.DeviceId COLLATE utf8mb4_unicode_ci' +
+          ' OR d.NumeroSerie = h.DeviceId COLLATE utf8mb4_unicode_ci)',
+      )
       .orderBy('h.ultimaVez', 'DESC')
       .skip(skip)
       .take(take);
