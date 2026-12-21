@@ -100,7 +100,10 @@ export type ResumenJornada = {
   terminaEncendido: boolean;
   primerMovimiento: string | null;
   ultimoMovimiento: string | null;
-  /** Del primer encendido al último apagado (o al fin del día). */
+  /**
+   * Del primer encendido al último apagado (o al fin del día). Sin ignición
+   * (teléfono, reloj, Hope ZX): del primer al último movimiento.
+   */
   jornadaMin: number;
   km: number;
   horasMotor: number;
@@ -532,7 +535,12 @@ export function armarJornada(
     jornadaMin:
       primero && finJornada
         ? redondearMin(msDeFecha(finJornada) - msDeFecha(primero.encendido))
-        : 0,
+        : !reportaIgnicion && movimientos.length
+          ? redondearMin(
+              msDeFecha(movimientos[movimientos.length - 1].fin) -
+                msDeFecha(movimientos[0].inicio),
+            )
+          : 0,
     km: redondearKm(kmExacto),
     horasMotor: reportaIgnicion
       ? Math.round(((tiempos.movimientoMin + tiempos.detenidoEncendidoMin) / 60) * 100) /

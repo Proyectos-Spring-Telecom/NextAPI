@@ -236,6 +236,8 @@ describe('armarJornada', () => {
     expect(j.ciclosMotor).toBe(0);
     expect(j.primerMovimiento).toBe('2026-11-12T09:05:00');
     expect(j.ultimoMovimiento).toBe('2026-11-12T09:06:00');
+    expect(j.jornadaMin).toBe(1);
+    expect(j.horasMotor).toBe(0);
     expect(j.tramos.map((t) => t.tipo)).toContain('detenido');
   });
 
