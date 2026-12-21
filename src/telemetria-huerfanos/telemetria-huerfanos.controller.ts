@@ -23,6 +23,8 @@ export class TelemetriaHuerfanosController {
   constructor(private readonly service: TelemetriaHuerfanosService) {}
 
   @Get(':page/:limit')
+  // Lectura: los roles que ven toda la flota (Operación > Equipos Sin Alta). Borrar sigue en 1–3.
+  @Roles(1, 2, 3, 4, 5, 8)
   @ApiQuery({ name: 'protocolo', required: false, enum: ['jt808', 'jimi', 'axpro', 'fa100s', 'phone', 'suntech', 'legado'] })
   @ApiQuery({ name: 'horas', required: false, description: 'Solo los vistos en las últimas N horas' })
   findAll(

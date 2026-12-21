@@ -81,13 +81,20 @@ export class MotorActivosController {
   }
 
   @Get('dispositivos/sin-instalacion')
-  @Roles(EnumRoles.SA, EnumRoles.DEV, EnumRoles.ADMIN)
+  @Roles(
+    EnumRoles.SA,
+    EnumRoles.DEV,
+    EnumRoles.ADMIN,
+    EnumRoles.JEFE_MONITOREO,
+    EnumRoles.MONITOREO,
+    EnumRoles.TECNICO,
+  )
   @ApiOperation({
     summary: 'Equipos que transmiten sin instalación',
     description:
       'Equipos con transmisión reciente y sin instalación activa (estatus 0, 1, 3, 4 o 5): se instaló sin darse de alta, ' +
       'o hay que revisarlo. Lo que transmiten se guarda pero no lo ve ningún cliente. Trae la última transmisión y la ' +
-      'última instalación de la que salió. Un inservible que transmite además abre un incidente. Roles 1–3.',
+      'última instalación de la que salió. Un inservible que transmite además abre un incidente. Roles 1–5 y 8 (solo lectura).',
   })
   @ApiQuery({ name: 'desde', required: false, description: 'Última transmisión desde (hora de México). Por omisión, 30 días atrás.', example: '2026-10-01 00:00:00' })
   @ApiQuery({ name: 'estatus', required: false, description: 'Solo un estatus del equipo (0–5)', example: 5 })
