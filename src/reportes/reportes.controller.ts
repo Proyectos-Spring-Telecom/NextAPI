@@ -32,6 +32,7 @@ import { VelocidadDto } from './dto/velocidad.dto';
 import { ReportePosicionesDto } from './dto/reporte-posiciones.dto';
 import { UltimaPosicionDto } from './dto/ultima-posicion.dto';
 import { DistanciaDto } from './dto/distancia.dto';
+import { ReporteFotosDto } from './dto/reporte-fotos.dto';
 import { ReporteSalidasGeocercaDto } from './dto/salidas-geocerca.dto';
 import { ReporteSalidasGeocercaInstalacionDto } from './dto/salidas-geocerca-instalacion.dto';
 import { RecorridoSalidaGeocercaDto } from './dto/recorrido-salida-geocerca.dto';
@@ -142,8 +143,7 @@ export class ReportesController {
   })
   @ApiBody({ type: VelocidadDto })
   @ApiOkResponse({
-    description:
-      'Reporte de velocidad (`data.posiciones` + `data.total`)',
+    description: 'Reporte de velocidad (`data.posiciones` + `data.total`)',
   })
   @ApiBadRequestResponse({
     description: 'Fechas inválidas / filtro inválido / velocidad inválida',
@@ -289,6 +289,39 @@ export class ReportesController {
   @ApiUnauthorizedResponse({ description: 'No autorizado' })
   async ultimaPosicion(@Body() dto: UltimaPosicionDto, @Request() req) {
     return this.service.ultimaPosicion(
+      dto,
+      Number(req.user.idCliente),
+      Number(req.user.rol),
+      Number(req.user.userId),
+    );
+  }
+
+  @Post('fotos')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Fotos del periodo (Visor de Imágenes)',
+    description: [
+      'Fotos de las cámaras del cliente en el periodo, la más reciente primero. Reemplaza a Sion `ObtenerFotosMovil`.',
+      '',
+      '**Body:** `idCliente`, `fechaInicio` / `fechaFinal` (máximo 31 días), `filtro` + `valores` opcionales',
+      '(`imei`, `numeroSerie`, `placa`, `economico`) y `page` / `limit` (1..200, por defecto 20).',
+      '',
+      '**Respuesta:** `data.fotos[]` con `idFoto`, `idPosicion`, `idInstalacion`, `imei`, `placas`, `economico`,',
+      '`descripcion`, `fechaHora`, `canal` (1..3 = cámara; null = foto única), `url` (imagen pública),',
+      '`lat` / `lng` (null sin GPS) y `velocidad`; `data.total` y `paginated`.',
+      '',
+      '**Alcance:** el mismo de los demás reportes (rol, cliente con hijos y asignación de unidades).',
+    ].join('\n'),
+  })
+  @ApiBody({ type: ReporteFotosDto })
+  @ApiOkResponse({ description: '`data.fotos` + `data.total` + `paginated`' })
+  @ApiBadRequestResponse({
+    description: 'Fechas inválidas, periodo mayor a 31 días o filtro inválido',
+  })
+  @ApiForbiddenResponse({ description: 'Cliente fuera de alcance' })
+  @ApiUnauthorizedResponse({ description: 'No autorizado' })
+  async fotos(@Body() dto: ReporteFotosDto, @Request() req) {
+    return this.service.fotos(
       dto,
       Number(req.user.idCliente),
       Number(req.user.rol),
@@ -448,7 +481,9 @@ export class ReportesController {
   async distancia(@Body() dto: DistanciaDto, @Request() req) {
     // La jornada se calcula una vez con el reporte completo (y queda en la caché de páginas).
     const conJornada = dto.incluirJornada
-      ? async (recorridos: DistanciaRecorridoItem[]): Promise<DistanciaRecorridoItem[]> => {
+      ? async (
+          recorridos: DistanciaRecorridoItem[],
+        ): Promise<DistanciaRecorridoItem[]> => {
           const porInstalacion = await this.jornadas.resumenPorInstalacion(
             {
               idCliente: dto.idCliente,
@@ -627,10 +662,7 @@ export class ReportesController {
     description: 'Una o más geocercas no encontradas o de otro cliente',
   })
   @ApiInternalServerErrorResponse({ description: 'Error interno del servidor' })
-  async salidasGeocerca(
-    @Body() dto: ReporteSalidasGeocercaDto,
-    @Request() req,
-  ) {
+  async salidasGeocerca(@Body() dto: ReporteSalidasGeocercaDto, @Request() req) {
     return this.service.salidasGeocerca(
       dto,
       Number(req.user.idCliente),

@@ -28,6 +28,7 @@
 | [reporte-posiciones.md](./reporte-posiciones.md) | Reporte de posiciones por páginas (cursor, conteos para la gráfica) y CSV en streaming |
 | [calculo-km.md](./calculo-km.md) | Cálculo de km de distancia, jornada, odómetro e histórico: precisión, saltos, odómetro del equipo y modo `KM_CALCULO` |
 | [geocodificacion.md](./geocodificacion.md) | Coordenada ↔ dirección para el front (Nominatim con caché y fila de 1 por segundo); reemplaza a sionAPI |
+| [reporte-fotos.md](./reporte-fotos.md) | Fotos del periodo por unidad para el Visor de Imágenes (`POST /reportes/fotos`); reemplaza a Sion |
 
 Swagger runtime: `/docs` (fuera del prefijo `/api`; ver `main.ts`).
 README general de la solución: [`../README.md`](../README.md).

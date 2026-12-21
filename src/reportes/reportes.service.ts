@@ -39,7 +39,10 @@ import {
   EnumTipoProducto,
   EstatusEnum,
 } from 'src/common/estatus.enum';
-import { parseFechaHistorico, formatFechaPosicion } from 'src/monitoreo/helpers/monitoreo-historico.helpers';
+import {
+  parseFechaHistorico,
+  formatFechaPosicion,
+} from 'src/monitoreo/helpers/monitoreo-historico.helpers';
 import { imeiToString } from 'src/common/imei.util';
 import { PasoPorPoiDto } from './dto/paso-por-poi.dto';
 import type { FiltroPasoPorPoi } from './dto/paso-por-poi.dto';
@@ -99,6 +102,7 @@ import {
 import { redondearKm } from 'src/utils/recorrido.utils';
 import { IndicePoi } from './helpers/indice-poi.helpers';
 import { MAX_DIAS_JORNADA } from './dto/jornada.dto';
+import type { ReporteFotosDto } from './dto/reporte-fotos.dto';
 import {
   diasDelPeriodo,
   fechaDeMs,
@@ -348,6 +352,36 @@ type PuntoDistancia = {
   odometro: number | null;
   fuentePosicion: number | null;
   radioM: number | null;
+};
+
+/** Máximo de días de `POST /reportes/fotos`. */
+export const MAX_DIAS_FOTOS = 31;
+
+/** Una foto del Visor de Imágenes. */
+export type FotoReporteItem = {
+  idFoto: number;
+  idPosicion: number | null;
+  idInstalacion: number;
+  imei: string;
+  placas: string | null;
+  economico: string | null;
+  descripcion: string | null;
+  fechaHora: string | null;
+  /** 1..3 = cámara del equipo (IdFoto1..3); null = foto única (IdFoto) o sin posición ligada. */
+  canal: number | null;
+  /** URL pública de la imagen (`Fotos.Ruta`). */
+  url: string;
+  lat: number | null;
+  lng: number | null;
+  velocidad: number | null;
+};
+
+export type ReporteFotosResult = {
+  idCliente: number | null;
+  fechaInicio: string;
+  fechaFinal: string;
+  total: number;
+  fotos: FotoReporteItem[];
 };
 
 export type DistanciaRecorridoItem = {
@@ -603,12 +637,12 @@ function ubicarCandidata<T extends { imei: string; tramo: TramoEnPeriodo }>(
   imei: string,
   fechaHora: unknown,
 ): T | null {
-  const fecha = formatFechaPosicion(fechaHora as string | Date | null | undefined)?.replace('T', ' ');
+  const fecha = formatFechaPosicion(
+    fechaHora as string | Date | null | undefined,
+  )?.replace('T', ' ');
   if (!fecha) return null;
   return (
-    candidatas.find(
-      (c) => c.imei === imei && enTramoRecortado(c.tramo, fecha),
-    ) ?? null
+    candidatas.find((c) => c.imei === imei && enTramoRecortado(c.tramo, fecha)) ?? null
   );
 }
 
@@ -753,9 +787,7 @@ function productoPlanoVacio(): ProductoPlanoPasoPoi {
   };
 }
 
-function pickProducto(
-  c: InstalacionCandidata,
-): ProductoPlanoPasoPoi {
+function pickProducto(c: InstalacionCandidata): ProductoPlanoPasoPoi {
   return {
     idProducto: c.idProducto,
     nombreProducto: c.nombreProducto,
@@ -812,7 +844,11 @@ export class ReportesService {
     base: Omit<DistanciaResult, 'recorridos' | 'filas'>;
     recorridos: DistanciaRecorridoItem[];
     filas: DistanciaFilaItem[];
-  }>({ vigenciaMs: 5 * 60_000, maxEntradas: 6, maxRenglones: 2 * MAX_POSICIONES_DETALLE_DISTANCIA });
+  }>({
+    vigenciaMs: 5 * 60_000,
+    maxEntradas: 6,
+    maxRenglones: 2 * MAX_POSICIONES_DETALLE_DISTANCIA,
+  });
 
   /**
    * Una carga de detalle de Distancia a la vez (cada una puede ocupar cientos de
@@ -844,13 +880,23 @@ export class ReportesService {
     fechaFinal: string,
   ): Promise<Array<CandidataEnTramo<T>>> {
     if (!candidatos.length) return [];
-    const porInstalacion = await this.tramos.tramosDe(candidatos.map((c) => c.idInstalacion));
+    const porInstalacion = await this.tramos.tramosDe(
+      candidatos.map((c) => c.idInstalacion),
+    );
     const recortados = candidatos.flatMap((c) =>
-      recortarTramos(porInstalacion.get(c.idInstalacion) ?? [], fechaInicio, fechaFinal).map((tramo) => ({ c, tramo })),
+      recortarTramos(
+        porInstalacion.get(c.idInstalacion) ?? [],
+        fechaInicio,
+        fechaFinal,
+      ).map((tramo) => ({ c, tramo })),
     );
     // Número de serie de los equipos anteriores (el actual ya viene en la candidata).
     const otros = [
-      ...new Set(recortados.filter(({ c, tramo }) => tramo.idDispositivo !== c.idDispositivo).map(({ tramo }) => tramo.idDispositivo)),
+      ...new Set(
+        recortados
+          .filter(({ c, tramo }) => tramo.idDispositivo !== c.idDispositivo)
+          .map(({ tramo }) => tramo.idDispositivo),
+      ),
     ];
     const series = new Map<number, string | null>();
     if (otros.length) {
@@ -864,28 +910,58 @@ export class ReportesService {
     const otrosProductos = [
       ...new Set(
         recortados
-          .filter(({ c, tramo }) => tramo.idProducto != null && tramo.idProducto !== productoDe(c))
+          .filter(
+            ({ c, tramo }) =>
+              tramo.idProducto != null && tramo.idProducto !== productoDe(c),
+          )
           .map(({ tramo }) => tramo.idProducto as number),
       ),
     ];
-    const etiquetas = new Map<number, { nombre: string | null; placa: string | null; eco: string | null }>();
+    const etiquetas = new Map<
+      number,
+      { nombre: string | null; placa: string | null; eco: string | null }
+    >();
     if (otrosProductos.length) {
       const filas = await this.instalacionesRepo.manager
         .getRepository(Productos)
         .createQueryBuilder('prod')
-        .leftJoin(Vehiculos, 'v', 'v.idProducto = prod.id AND v.idCliente = prod.idCliente')
-        .select(['prod.id AS id', 'prod.nombre AS nombre', 'v.placa AS placa', 'v.numeroEconomico AS eco'])
+        .leftJoin(
+          Vehiculos,
+          'v',
+          'v.idProducto = prod.id AND v.idCliente = prod.idCliente',
+        )
+        .select([
+          'prod.id AS id',
+          'prod.nombre AS nombre',
+          'v.placa AS placa',
+          'v.numeroEconomico AS eco',
+        ])
         .where('prod.id IN (:...ids)', { ids: otrosProductos })
         .getRawMany<Record<string, unknown>>();
-      filas.forEach((r) => etiquetas.set(Number(r.id), { nombre: str(r.nombre), placa: str(r.placa), eco: str(r.eco) }));
+      filas.forEach((r) =>
+        etiquetas.set(Number(r.id), {
+          nombre: str(r.nombre),
+          placa: str(r.placa),
+          eco: str(r.eco),
+        }),
+      );
     }
     return recortados.map(({ c, tramo }) => {
       const otroProducto = tramo.idProducto != null && tramo.idProducto !== productoDe(c);
       return {
-        ...(otroProducto ? conProducto(c, tramo.idProducto as number, etiquetas.get(tramo.idProducto as number)) : c),
+        ...(otroProducto
+          ? conProducto(
+              c,
+              tramo.idProducto as number,
+              etiquetas.get(tramo.idProducto as number),
+            )
+          : c),
         idDispositivo: tramo.idDispositivo,
         imei: tramo.imei,
-        numeroSerie: tramo.idDispositivo === c.idDispositivo ? c.numeroSerie : (series.get(tramo.idDispositivo) ?? null),
+        numeroSerie:
+          tramo.idDispositivo === c.idDispositivo
+            ? c.numeroSerie
+            : (series.get(tramo.idDispositivo) ?? null),
         tramo,
       };
     });
@@ -915,12 +991,13 @@ export class ReportesService {
         );
       }
       if (fechaInicio > fechaFinal) {
-        throw new BadRequestException(
-          'fechaInicio no puede ser posterior a fechaFinal',
-        );
+        throw new BadRequestException('fechaInicio no puede ser posterior a fechaFinal');
       }
 
-      if (diasDelPeriodo(fechaInicio.slice(0, 10), fechaFinal.slice(0, 10)).length > MAX_DIAS_JORNADA) {
+      if (
+        diasDelPeriodo(fechaInicio.slice(0, 10), fechaFinal.slice(0, 10)).length >
+        MAX_DIAS_JORNADA
+      ) {
         throw new BadRequestException(
           `El periodo no puede pasar de ${MAX_DIAS_JORNADA} días`,
         );
@@ -937,11 +1014,7 @@ export class ReportesService {
 
       const idsFiltro = await this.limitarPorAsignacion(
         { userId: idUsuario, idCliente: idClienteToken, rol },
-        await this.resolverIdsInstalacionPorFiltro(
-          alcance,
-          dto.filtro,
-          dto.valores,
-        ),
+        await this.resolverIdsInstalacionPorFiltro(alcance, dto.filtro, dto.valores),
       );
 
       const candidatos =
@@ -1008,9 +1081,7 @@ export class ReportesService {
         );
       }
       if (fechaInicio > fechaFinal) {
-        throw new BadRequestException(
-          'fechaInicio no puede ser posterior a fechaFinal',
-        );
+        throw new BadRequestException('fechaInicio no puede ser posterior a fechaFinal');
       }
 
       const velocidadMin = Number(dto.velocidad);
@@ -1098,18 +1169,12 @@ export class ReportesService {
       );
     }
     if (fechaInicio > fechaFinal) {
-      throw new BadRequestException(
-        'fechaInicio no puede ser posterior a fechaFinal',
-      );
+      throw new BadRequestException('fechaInicio no puede ser posterior a fechaFinal');
     }
 
     const idsFiltro = await this.limitarPorAsignacion(
       { userId: idUsuario, idCliente: idClienteToken, rol },
-      await this.resolverIdsInstalacionPorFiltro(
-        alcance,
-        dto.filtro,
-        dto.valores,
-      ),
+      await this.resolverIdsInstalacionPorFiltro(alcance, dto.filtro, dto.valores),
     );
 
     const candidatos =
@@ -1187,7 +1252,9 @@ export class ReportesService {
     let indice: IndicePosiciones = cursor?.i ?? 'imei';
     let primera: Pick<PosicionesPorPaginaResult, 'total' | 'resumen'> = {};
     if (!cursor) {
-      const porUnidadEstado = porTramo.length ? await this.conteosPosiciones(porTramo) : [];
+      const porUnidadEstado = porTramo.length
+        ? await this.conteosPosiciones(porTramo)
+        : [];
       const total = porUnidadEstado.reduce((s, c) => s + c.total, 0);
       indice = indiceParaTotal(total);
       primera = { total, resumen: { porUnidadEstado } };
@@ -1228,13 +1295,17 @@ export class ReportesService {
   private async posicionesLigeras(
     porTramo: ReadonlyArray<CandidataEnTramo<InstalacionCandidata>>,
   ): Promise<Array<PosicionLigera & { lat: number; lng: number }>> {
-    const cond = condicionTramosPosicional('p', porTramo.map((c) => c.tramo));
-    const rows: Array<Record<string, unknown>> = await this.instalacionesRepo.manager.query(
-      `SELECT ${ReportesService.COLUMNAS_POSICION_LIGERA}
+    const cond = condicionTramosPosicional(
+      'p',
+      porTramo.map((c) => c.tramo),
+    );
+    const rows: Array<Record<string, unknown>> =
+      await this.instalacionesRepo.manager.query(
+        `SELECT ${ReportesService.COLUMNAS_POSICION_LIGERA}
          FROM Posiciones p WHERE ${cond.sql}
         ORDER BY p.FechaHora DESC, p.Id DESC`,
-      cond.params,
-    );
+        cond.params,
+      );
     const salida: Array<PosicionLigera & { lat: number; lng: number }> = [];
     for (const row of rows) {
       const { item } = this.posicionLigera(porTramo, row);
@@ -1261,7 +1332,8 @@ export class ReportesService {
     const fechaHora =
       formatFechaPosicion(row.fechaHora as string | Date | null | undefined) ?? '';
     const imei = imeiToString(row.imei);
-    const cand = imei && fechaHora ? ubicarCandidata(porTramo, imei, row.fechaHora) : null;
+    const cand =
+      imei && fechaHora ? ubicarCandidata(porTramo, imei, row.fechaHora) : null;
     return {
       fechaDb: fechaHora.replace('T', ' '),
       item:
@@ -1307,15 +1379,19 @@ export class ReportesService {
       params.push(cursor.f, cursor.f, cursor.id);
     }
     params.push(cuantas);
-    const rows: Array<Record<string, unknown>> = await this.instalacionesRepo.manager.query(
-      `SELECT ${ReportesService.COLUMNAS_POSICION_LIGERA}
+    const rows: Array<Record<string, unknown>> =
+      await this.instalacionesRepo.manager.query(
+        `SELECT ${ReportesService.COLUMNAS_POSICION_LIGERA}
          FROM Posiciones p ${indice === 'fecha' ? 'FORCE INDEX (IX_Posiciones_Fecha)' : ''}
         WHERE ${where}
         ORDER BY p.FechaHora DESC, p.Id DESC
         LIMIT ?`,
-      params,
-    );
-    return rows.map((row) => ({ id: Number(row.id), ...this.posicionLigera(porTramo, row) }));
+        params,
+      );
+    return rows.map((row) => ({
+      id: Number(row.id),
+      ...this.posicionLigera(porTramo, row),
+    }));
   }
 
   /**
@@ -1336,30 +1412,45 @@ export class ReportesService {
     const simples = [...porImei.values()].filter((l) => l.length === 1).map((l) => l[0]);
     if (simples.length) {
       const deImei = new Map(simples.map((c) => [c.tramo.imei, c]));
-      const cond = condicionTramosPosicional('p', simples.map((c) => c.tramo));
-      const rows: Array<Record<string, unknown>> = await this.instalacionesRepo.manager.query(
-        `SELECT CAST(p.Imei AS CHAR) AS imei, p.Estado AS estado, COUNT(*) AS total
-           FROM Posiciones p WHERE ${cond.sql} GROUP BY p.Imei, p.Estado`,
-        cond.params,
+      const cond = condicionTramosPosicional(
+        'p',
+        simples.map((c) => c.tramo),
       );
+      const rows: Array<Record<string, unknown>> =
+        await this.instalacionesRepo.manager.query(
+          `SELECT CAST(p.Imei AS CHAR) AS imei, p.Estado AS estado, COUNT(*) AS total
+           FROM Posiciones p WHERE ${cond.sql} GROUP BY p.Imei, p.Estado`,
+          cond.params,
+        );
       for (const r of rows) {
         const imei = imeiToString(r.imei);
         const c = imei ? deImei.get(imei) : undefined;
         if (!c || !imei) continue;
-        filas.push({ ...this.etiquetaUnidad(c), imei, estado: num(r.estado), total: Number(r.total) });
+        filas.push({
+          ...this.etiquetaUnidad(c),
+          imei,
+          estado: num(r.estado),
+          total: Number(r.total),
+        });
       }
     }
     for (const lista of porImei.values()) {
       if (lista.length === 1) continue;
       for (const c of lista) {
         const cond = condicionTramosPosicional('p', [c.tramo]);
-        const rows: Array<Record<string, unknown>> = await this.instalacionesRepo.manager.query(
-          `SELECT p.Estado AS estado, COUNT(*) AS total
+        const rows: Array<Record<string, unknown>> =
+          await this.instalacionesRepo.manager.query(
+            `SELECT p.Estado AS estado, COUNT(*) AS total
              FROM Posiciones p WHERE ${cond.sql} GROUP BY p.Estado`,
-          cond.params,
-        );
+            cond.params,
+          );
         for (const r of rows) {
-          filas.push({ ...this.etiquetaUnidad(c), imei: c.tramo.imei, estado: num(r.estado), total: Number(r.total) });
+          filas.push({
+            ...this.etiquetaUnidad(c),
+            imei: c.tramo.imei,
+            estado: num(r.estado),
+            total: Number(r.total),
+          });
         }
       }
     }
@@ -1396,7 +1487,10 @@ export class ReportesService {
       res.end();
       return;
     }
-    const cond = condicionTramosPosicional('p', porTramo.map((c) => c.tramo));
+    const cond = condicionTramosPosicional(
+      'p',
+      porTramo.map((c) => c.tramo),
+    );
     const runner = this.instalacionesRepo.manager.connection.createQueryRunner();
     try {
       const fuente = await runner.stream(
@@ -1446,18 +1540,12 @@ export class ReportesService {
         );
       }
       if (fechaInicio > fechaFinal) {
-        throw new BadRequestException(
-          'fechaInicio no puede ser posterior a fechaFinal',
-        );
+        throw new BadRequestException('fechaInicio no puede ser posterior a fechaFinal');
       }
 
       const idsFiltro = await this.limitarPorAsignacion(
         { userId: idUsuario, idCliente: idClienteToken, rol },
-        await this.resolverIdsInstalacionPorFiltro(
-          alcance,
-          dto.filtro,
-          dto.valores,
-        ),
+        await this.resolverIdsInstalacionPorFiltro(alcance, dto.filtro, dto.valores),
       );
 
       const candidatos =
@@ -1512,7 +1600,9 @@ export class ReportesService {
     idClienteToken: number,
     rol: number,
     idUsuario: number,
-    enriquecer?: (recorridos: DistanciaRecorridoItem[]) => Promise<DistanciaRecorridoItem[]>,
+    enriquecer?: (
+      recorridos: DistanciaRecorridoItem[],
+    ) => Promise<DistanciaRecorridoItem[]>,
   ): Promise<{ data: DistanciaResult; paginated?: Paginated }> {
     try {
       // Paginación opcional: sin page ni limit → respuesta completa (compatibilidad).
@@ -1557,18 +1647,12 @@ export class ReportesService {
         );
       }
       if (fechaInicio > fechaFinal) {
-        throw new BadRequestException(
-          'fechaInicio no puede ser posterior a fechaFinal',
-        );
+        throw new BadRequestException('fechaInicio no puede ser posterior a fechaFinal');
       }
 
       const idsFiltro = await this.limitarPorAsignacion(
         { userId: idUsuario, idCliente: idClienteToken, rol },
-        await this.resolverIdsInstalacionPorFiltro(
-          alcance,
-          dto.filtro,
-          dto.valores,
-        ),
+        await this.resolverIdsInstalacionPorFiltro(alcance, dto.filtro, dto.valores),
       );
 
       const candidatos =
@@ -1594,15 +1678,16 @@ export class ReportesService {
         );
       }
 
-      const candPorInstalacion = new Map(
-        candidatos.map((c) => [c.idInstalacion, c]),
-      );
+      const candPorInstalacion = new Map(candidatos.map((c) => [c.idInstalacion, c]));
       const modoKm = modoCalculoKm();
       const comparacion: ComparacionKm[] = [];
       const recorridos: DistanciaRecorridoItem[] = [];
       let totalDistancia = 0;
       let totalPosiciones = 0;
-      const sumar = (pts: PuntoDistancia[] | ReportePosicionItem[], conPosiciones: boolean) => {
+      const sumar = (
+        pts: PuntoDistancia[] | ReportePosicionItem[],
+        conPosiciones: boolean,
+      ) => {
         const r = this.armarRecorridoDistancia(
           pts,
           candPorInstalacion,
@@ -1642,7 +1727,11 @@ export class ReportesService {
       if (soloResumen) {
         // Por lotes de instalaciones: en memoria solo las posiciones de un lote.
         for (const lote of lotesPorInstalacion(candidatos, LOTE_DISTANCIA_RESUMEN)) {
-          const puntos = await this.consultarPuntosDistancia(lote, fechaInicio, fechaFinal);
+          const puntos = await this.consultarPuntosDistancia(
+            lote,
+            fechaInicio,
+            fechaFinal,
+          );
           for (const pts of agruparPorRecorrido(puntos).values()) sumar(pts, false);
         }
         return await responder();
@@ -1838,7 +1927,9 @@ export class ReportesService {
    * `ProductosPuntoInteres`), para ubicar las paradas. Solo activos.
    */
   async lugaresDeVehiculos(idsProducto: number[]): Promise<Map<number, LugaresVehiculo>> {
-    const productos = [...new Set(idsProducto.filter((x) => Number.isFinite(x) && x > 0))];
+    const productos = [
+      ...new Set(idsProducto.filter((x) => Number.isFinite(x) && x > 0)),
+    ];
     const lugares = new Map<number, LugaresVehiculo>(
       productos.map((id) => [id, { geocercas: [], puntos: [] }]),
     );
@@ -1848,13 +1939,19 @@ export class ReportesService {
       const ring = extractOuterRing(g.geocerca);
       if (!ring) continue;
       for (const idProducto of g.vehiculos) {
-        lugares.get(idProducto)?.geocercas.push({ id: Number(g.id), nombre: g.nombre, ring });
+        lugares
+          .get(idProducto)
+          ?.geocercas.push({ id: Number(g.id), nombre: g.nombre, ring });
       }
     }
 
     const puntos = await this.puntosRepo
       .createQueryBuilder('poi')
-      .innerJoin(ProductosPuntoInteres, 'pp', 'pp.idPuntoInteres = poi.id AND pp.estatus = :activo')
+      .innerJoin(
+        ProductosPuntoInteres,
+        'pp',
+        'pp.idPuntoInteres = poi.id AND pp.estatus = :activo',
+      )
       .select([
         'poi.id AS id',
         'poi.nombre AS nombre',
@@ -1887,6 +1984,134 @@ export class ReportesService {
    * (el tramo se asigna al día del punto más reciente) y completa con 0
    * todos los días del periodo para que las series compartan el eje X.
    */
+  /**
+   * Fotos del periodo para el Visor de Imágenes (antes Sion `ObtenerFotosMovil`).
+   * Parte de `Fotos` (pocas filas) con los tramos de vigencia de cada
+   * instalación y liga la posición por `IdFoto`/`IdFoto1..3` (cada una con su
+   * índice). Orden: más reciente primero.
+   */
+  async fotos(
+    dto: ReporteFotosDto,
+    idClienteToken: number,
+    rol: number,
+    idUsuario: number,
+  ): Promise<{ data: ReporteFotosResult; paginated: Paginated }> {
+    try {
+      const page = Math.max(1, Math.trunc(Number(dto.page) || 1));
+      const limit = Math.min(200, Math.max(1, Math.trunc(Number(dto.limit) || 20)));
+      const { idCliente, alcance } = await this.resolverAlcanceReporte(
+        rol,
+        idClienteToken,
+        dto.idCliente,
+      );
+
+      let fechaInicio: string;
+      let fechaFinal: string;
+      try {
+        fechaInicio = parseFechaHistorico(dto.fechaInicio);
+        fechaFinal = parseFechaHistorico(dto.fechaFinal);
+      } catch {
+        throw new BadRequestException(
+          'fechaInicio / fechaFinal tienen un formato inválido',
+        );
+      }
+      if (fechaInicio > fechaFinal) {
+        throw new BadRequestException('fechaInicio no puede ser posterior a fechaFinal');
+      }
+      if (
+        diasDelPeriodo(fechaInicio.slice(0, 10), fechaFinal.slice(0, 10)).length >
+        MAX_DIAS_FOTOS
+      ) {
+        throw new BadRequestException(
+          `El periodo no puede pasar de ${MAX_DIAS_FOTOS} días`,
+        );
+      }
+
+      const vacio = {
+        data: { idCliente, fechaInicio, fechaFinal, total: 0, fotos: [] },
+        paginated: { total: 0, page, limit, totalPages: 0 },
+      };
+      const idsFiltro = await this.limitarPorAsignacion(
+        { userId: idUsuario, idCliente: idClienteToken, rol },
+        await this.resolverIdsInstalacionPorFiltro(alcance, dto.filtro, dto.valores),
+      );
+      if (idsFiltro !== null && idsFiltro.length === 0) return vacio;
+      const candidatos = await this.cargarInstalacionesCandidatas(alcance, idsFiltro);
+      const porTramo = candidatos.length
+        ? await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal)
+        : [];
+      if (!porTramo.length) return vacio;
+      const enTramos = condicionTramosPosicional(
+        'f',
+        porTramo.map((c) => c.tramo),
+      );
+
+      const manager = this.instalacionesRepo.manager;
+      const conteo = (await manager.query(
+        `SELECT COUNT(*) AS n FROM Fotos f WHERE f.Ruta IS NOT NULL AND ${enTramos.sql}`,
+        enTramos.params,
+      )) as Array<{ n: number | string }>;
+      const total = Number(conteo[0]?.n ?? 0);
+      if (!total) return vacio;
+
+      const rows = (await manager.query(
+        `SELECT f.Id AS idFoto, CAST(f.Imei AS CHAR) AS imei, f.FechaHora AS fechaHora, f.Ruta AS url,
+                COALESCE(MAX(p1.Id), MAX(p2.Id), MAX(p3.Id), MAX(p0.Id)) AS idPosicion,
+                CASE WHEN MAX(p1.Id) IS NOT NULL THEN 1 WHEN MAX(p2.Id) IS NOT NULL THEN 2
+                     WHEN MAX(p3.Id) IS NOT NULL THEN 3 END AS canal,
+                COALESCE(MAX(p1.Lat), MAX(p2.Lat), MAX(p3.Lat), MAX(p0.Lat)) AS lat,
+                COALESCE(MAX(p1.Lng), MAX(p2.Lng), MAX(p3.Lng), MAX(p0.Lng)) AS lng,
+                COALESCE(MAX(p1.Velocidad), MAX(p2.Velocidad), MAX(p3.Velocidad), MAX(p0.Velocidad)) AS velocidad
+           FROM Fotos f
+           LEFT JOIN Posiciones p1 ON p1.IdFoto1 = f.Id
+           LEFT JOIN Posiciones p2 ON p2.IdFoto2 = f.Id
+           LEFT JOIN Posiciones p3 ON p3.IdFoto3 = f.Id
+           LEFT JOIN Posiciones p0 ON p0.IdFoto = f.Id
+          WHERE f.Ruta IS NOT NULL AND ${enTramos.sql}
+          GROUP BY f.Id, f.Imei, f.FechaHora, f.Ruta
+          ORDER BY f.FechaHora DESC, f.Id DESC
+          LIMIT ? OFFSET ?`,
+        [...enTramos.params, limit, (page - 1) * limit],
+      )) as Array<Record<string, unknown>>;
+
+      const fotos: FotoReporteItem[] = [];
+      for (const row of rows) {
+        const imei = imeiToString(row.imei);
+        if (!imei) continue;
+        const cand = ubicarCandidata(porTramo, imei, row.fechaHora);
+        if (!cand) continue;
+        const lat = num(row.lat);
+        const lng = num(row.lng);
+        // Solo coordenadas medidas: 0,0 es «sin GPS».
+        const sinGps = lat === 0 && lng === 0;
+        fotos.push({
+          idFoto: Number(row.idFoto),
+          idPosicion: num(row.idPosicion),
+          idInstalacion: cand.idInstalacion,
+          imei,
+          placas: cand.placaVehiculo,
+          economico: cand.ecoVehiculo,
+          descripcion: cand.nombreProducto ?? cand.ecoVehiculo,
+          fechaHora: formatFechaPosicion(
+            row.fechaHora as string | Date | null | undefined,
+          ),
+          canal: num(row.canal),
+          url: String(row.url),
+          lat: sinGps ? null : lat,
+          lng: sinGps ? null : lng,
+          velocidad: num(row.velocidad),
+        });
+      }
+      return {
+        data: { idCliente, fechaInicio, fechaFinal, total, fotos },
+        paginated: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new BadRequestException((error as Error)?.message);
+    }
+  }
+
   private enColaDetalleDistancia<T>(fn: () => Promise<T>): Promise<T> {
     const turno = this.colaDetalleDistancia.then(fn, fn);
     this.colaDetalleDistancia = turno.catch(() => undefined);
@@ -1901,7 +2126,10 @@ export class ReportesService {
   ): Promise<void> {
     const porTramo = await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal);
     if (!porTramo.length) return;
-    const enTramos = condicionTramos('p', porTramo.map((c) => c.tramo));
+    const enTramos = condicionTramos(
+      'p',
+      porTramo.map((c) => c.tramo),
+    );
     const fila = await this.instalacionesRepo.manager
       .getRepository(Posiciones)
       .createQueryBuilder('p')
@@ -1933,7 +2161,10 @@ export class ReportesService {
   ): Promise<PuntoDistancia[]> {
     const porTramo = await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal);
     if (!porTramo.length) return [];
-    const enTramos = condicionTramosPosicional('p', porTramo.map((c) => c.tramo));
+    const enTramos = condicionTramosPosicional(
+      'p',
+      porTramo.map((c) => c.tramo),
+    );
     const rows: Record<string, unknown>[] = await this.instalacionesRepo.manager.query(
       `SELECT p.Id AS id, CAST(p.Imei AS CHAR) AS imei, p.Lat AS lat, p.Lng AS lng,
               p.FechaHora AS fechaHora, p.Odometro AS odometro,
@@ -2172,7 +2403,6 @@ export class ReportesService {
     };
   }
 
-
   /**
    * Salidas de geocerca a partir del historial de `Posiciones`.
    * Solo lectura: no altera posiciones, estado de monitoreo ni genera alertas.
@@ -2210,9 +2440,7 @@ export class ReportesService {
         );
       }
       if (fechaInicio > fechaFinal) {
-        throw new BadRequestException(
-          'fechaInicio no puede ser posterior a fechaFinal',
-        );
+        throw new BadRequestException('fechaInicio no puede ser posterior a fechaFinal');
       }
 
       const cliente =
@@ -2223,11 +2451,7 @@ export class ReportesService {
 
       const idsFiltro = await this.limitarPorAsignacion(
         { userId: idUsuario, idCliente: idClienteToken, rol },
-        await this.resolverIdsInstalacionPorFiltro(
-          alcance,
-          dto.filtro,
-          dto.valores,
-        ),
+        await this.resolverIdsInstalacionPorFiltro(alcance, dto.filtro, dto.valores),
       );
 
       const candidatos =
@@ -2327,8 +2551,7 @@ export class ReportesService {
           fechaFinal,
           resumen: {
             totalSalidas: salidas.length,
-            totalDispositivos: new Set(salidas.map((s) => s.idDispositivo))
-              .size,
+            totalDispositivos: new Set(salidas.map((s) => s.idDispositivo)).size,
             totalGeocercas: new Set(salidas.map((s) => s.idGeocerca)).size,
             instalacionesEvaluadas: candidatosConGeocerca.length,
             geocercasEvaluadas: new Set(aplicables.map((g) => g.id)).size,
@@ -2405,9 +2628,7 @@ export class ReportesService {
         );
       }
       if (fechaInicio > fechaFinal) {
-        throw new BadRequestException(
-          'fechaInicio no puede ser posterior a fechaFinal',
-        );
+        throw new BadRequestException('fechaInicio no puede ser posterior a fechaFinal');
       }
 
       const instalacionRaw = await this.instalacionesRepo.findOne({
@@ -2489,13 +2710,12 @@ export class ReportesService {
       // Dispositivo(s) de ESTA instalación durante el periodo, según la
       // cadena Instalaciones vigente → HistoricoInstalaciones. Nunca se
       // recorren las demás instalaciones ni dispositivos del cliente.
-      const dispositivosEnPeriodo =
-        await this.resolverDispositivosEnPeriodo({
-          instalacionRaw,
-          idCliente,
-          fechaInicio,
-          fechaFinal,
-        });
+      const dispositivosEnPeriodo = await this.resolverDispositivosEnPeriodo({
+        instalacionRaw,
+        idCliente,
+        fechaInicio,
+        fechaFinal,
+      });
 
       if (!cand || !aplicables.length || !dispositivosEnPeriodo.length) {
         return {
@@ -2576,36 +2796,27 @@ export class ReportesService {
         try {
           return parseFechaHistorico(raw ?? '');
         } catch {
-          throw new BadRequestException(
-            `${campo} tiene un formato inválido`,
-          );
+          throw new BadRequestException(`${campo} tiene un formato inválido`);
         }
       };
       const fechaSalidaNorm = parse(dto.fechaSalida, 'fechaSalida');
       const fechaInicioCtx = dto.fechaInicio
         ? parse(dto.fechaInicio, 'fechaInicio')
         : fechaSalidaNorm;
-      let fechaFinalNorm = dto.fechaFinal
-        ? parse(dto.fechaFinal, 'fechaFinal')
-        : null;
+      let fechaFinalNorm = dto.fechaFinal ? parse(dto.fechaFinal, 'fechaFinal') : null;
       if (!fechaFinalNorm && !hastaUltima) {
         throw new BadRequestException(
           'fechaFinal es obligatoria salvo que hastaUltimaPosicion sea true',
         );
       }
       if (fechaFinalNorm && fechaSalidaNorm > fechaFinalNorm) {
-        throw new BadRequestException(
-          'fechaSalida no puede ser posterior a fechaFinal',
-        );
+        throw new BadRequestException('fechaSalida no puede ser posterior a fechaFinal');
       }
       if (fechaFinalNorm && fechaInicioCtx > fechaFinalNorm) {
-        throw new BadRequestException(
-          'fechaInicio no puede ser posterior a fechaFinal',
-        );
+        throw new BadRequestException('fechaInicio no puede ser posterior a fechaFinal');
       }
 
-      let cursorDecodificado: { fechaHora: string; idPosicion: number } | null =
-        null;
+      let cursorDecodificado: { fechaHora: string; idPosicion: number } | null = null;
       if (dto.cursor) {
         try {
           cursorDecodificado = decodificarCursorRecorrido(dto.cursor);
@@ -2737,8 +2948,7 @@ export class ReportesService {
         (e) =>
           e.fechaSalida === fechaSalidaT &&
           (dto.idPosicionSalida == null ||
-            e.primeraPosicionFuera.idPosicion ===
-              Number(dto.idPosicionSalida)),
+            e.primeraPosicionFuera.idPosicion === Number(dto.idPosicionSalida)),
       );
       if (!evento) {
         throw new NotFoundException(
@@ -2752,12 +2962,13 @@ export class ReportesService {
         .map((t) => ({
           ...t,
           desde: t.desde > desdeRecorrido ? t.desde : desdeRecorrido,
-          hasta:
-            t.hasta < fechaFinalEfectiva ? t.hasta : fechaFinalEfectiva,
+          hasta: t.hasta < fechaFinalEfectiva ? t.hasta : fechaFinalEfectiva,
         }))
         .filter((t) => t.desde <= t.hasta);
 
-      const crudas: Array<Record<string, unknown> & { __imei: string; __idDispositivo: number }> = [];
+      const crudas: Array<
+        Record<string, unknown> & { __imei: string; __idDispositivo: number }
+      > = [];
       for (const tramo of tramosRecorrido) {
         const filas = await this.consultarPosicionesRecorridoTramo({
           imei: tramo.imei,
@@ -2770,9 +2981,7 @@ export class ReportesService {
           crudas.push({
             ...f,
             fechaHora:
-              formatFechaPosicion(
-                f.fechaHora as string | Date | null | undefined,
-              ) ?? '',
+              formatFechaPosicion(f.fechaHora as string | Date | null | undefined) ?? '',
             __imei: tramo.imei,
             __idDispositivo: tramo.idDispositivo,
           });
@@ -2780,9 +2989,8 @@ export class ReportesService {
       }
       crudas.sort(
         (a, b) =>
-          String(a.fechaHora ?? '').localeCompare(
-            String(b.fechaHora ?? ''),
-          ) || Number(a.id) - Number(b.id),
+          String(a.fechaHora ?? '').localeCompare(String(b.fechaHora ?? '')) ||
+          Number(a.id) - Number(b.id),
       );
 
       let invalidas = 0;
@@ -2825,10 +3033,7 @@ export class ReportesService {
       const ultimaPagina = posiciones[posiciones.length - 1] ?? null;
       const cursorSiguiente =
         hayMas && ultimaPagina?.fechaHora
-          ? codificarCursorRecorrido(
-              ultimaPagina.fechaHora,
-              ultimaPagina.idPosicion,
-            )
+          ? codificarCursorRecorrido(ultimaPagina.fechaHora, ultimaPagina.idPosicion)
           : null;
 
       const transiciones: RecorridoSalidaGeocercaResult['transiciones'] = [];
@@ -2851,9 +3056,8 @@ export class ReportesService {
       }
       transiciones.sort(
         (a, b) =>
-          String(a.fechaHora ?? '').localeCompare(
-            String(b.fechaHora ?? ''),
-          ) || a.idPosicion - b.idPosicion,
+          String(a.fechaHora ?? '').localeCompare(String(b.fechaHora ?? '')) ||
+          a.idPosicion - b.idPosicion,
       );
 
       const ultimaPosicion = await this.consultarUltimaPosicionDeTramos({
@@ -3011,8 +3215,7 @@ export class ReportesService {
       if (
         !mejor ||
         String(item.fechaHora).localeCompare(String(mejor.fechaHora)) > 0 ||
-        (item.fechaHora === mejor.fechaHora &&
-          item.idPosicion > mejor.idPosicion)
+        (item.fechaHora === mejor.fechaHora && item.idPosicion > mejor.idPosicion)
       ) {
         mejor = item;
       }
@@ -3043,9 +3246,7 @@ export class ReportesService {
     if (!tramosBase.length) return [];
 
     // Una sola consulta por los dispositivos de los tramos (no del cliente).
-    const idsDispositivo = [
-      ...new Set(tramosBase.map((t) => t.idDispositivo)),
-    ];
+    const idsDispositivo = [...new Set(tramosBase.map((t) => t.idDispositivo))];
     const dispRows = await this.instalacionesRepo.manager
       .getRepository(Dispositivos)
       .createQueryBuilder('d')
@@ -3072,9 +3273,7 @@ export class ReportesService {
     // Placas/económico del producto vigente en cada tramo (una consulta).
     const idsProducto = [
       ...new Set(
-        tramosBase
-          .map((t) => t.idProducto)
-          .filter((id): id is number => id != null),
+        tramosBase.map((t) => t.idProducto).filter((id): id is number => id != null),
       ),
     ];
     const vehByProducto = new Map<
@@ -3091,7 +3290,9 @@ export class ReportesService {
           'v.numeroEconomico AS numeroEconomico',
         ])
         .where('v.idProducto IN (:...ids)', { ids: idsProducto })
-        .andWhere('v.idCliente IN (:...familiaCliente)', { familiaCliente: await this.tenantFilter.getClienteHijosIds(idCliente) })
+        .andWhere('v.idCliente IN (:...familiaCliente)', {
+          familiaCliente: await this.tenantFilter.getClienteHijosIds(idCliente),
+        })
         .getRawMany<Record<string, unknown>>();
       for (const r of vehRows) {
         vehByProducto.set(Number(r.idProducto), {
@@ -3143,8 +3344,7 @@ export class ReportesService {
     tramos: DispositivoEnPeriodoItem[];
     geocercas: GeocercaAplicable[];
   }): Promise<SalidaGeocercaItem[]> {
-    const { idCliente, nombreCliente, idInstalacion, tramos, geocercas } =
-      args;
+    const { idCliente, nombreCliente, idInstalacion, tramos, geocercas } = args;
     const salidas: SalidaGeocercaItem[] = [];
 
     for (const tramo of tramos) {
@@ -3171,7 +3371,8 @@ export class ReportesService {
             hasta: tramo.hasta,
             vigenteDesde: tramo.vigenteDesde ?? tramo.desde,
             vigenteHasta: tramo.vigenteHasta,
-            hastaExclusivo: tramo.vigenteHasta != null && tramo.hasta === tramo.vigenteHasta,
+            hastaExclusivo:
+              tramo.vigenteHasta != null && tramo.hasta === tramo.vigenteHasta,
           },
         },
       ]);
@@ -3185,7 +3386,9 @@ export class ReportesService {
       );
 
       // Solo las geocercas del vehículo en que estuvo el equipo en este tramo.
-      for (const geocerca of geocercas.filter((g) => tramo.idProducto == null || g.idProducto === Number(tramo.idProducto))) {
+      for (const geocerca of geocercas.filter(
+        (g) => tramo.idProducto == null || g.idProducto === Number(tramo.idProducto),
+      )) {
         const detectadas = detectarSalidasGeocerca({
           posiciones: serie,
           posicionAnterior,
@@ -3193,13 +3396,10 @@ export class ReportesService {
         });
         for (const d of detectadas) {
           // Sin reingreso: tiempo comprobado hasta la última posición del periodo (está fuera).
-          const hasta =
-            d.fechaReingreso ?? serie[serie.length - 1]?.fechaHora ?? null;
+          const hasta = d.fechaReingreso ?? serie[serie.length - 1]?.fechaHora ?? null;
           const tiempoAcumuladoSegundos =
             d.duracionFueraSegundos ??
-            (d.fechaSalida && hasta
-              ? duracionSegundosEntre(d.fechaSalida, hasta)
-              : null);
+            (d.fechaSalida && hasta ? duracionSegundosEntre(d.fechaSalida, hasta) : null);
           salidas.push({
             idCliente,
             nombreCliente,
@@ -3222,9 +3422,7 @@ export class ReportesService {
 
     salidas.sort(
       (a, b) =>
-        String(a.fechaSalida ?? '').localeCompare(
-          String(b.fechaSalida ?? ''),
-        ) ||
+        String(a.fechaSalida ?? '').localeCompare(String(b.fechaSalida ?? '')) ||
         a.idDispositivo - b.idDispositivo ||
         a.idGeocerca - b.idGeocerca,
     );
@@ -3255,7 +3453,10 @@ export class ReportesService {
     // instalación, solo mientras estuvo instalado.
     const porTramo = await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal);
     const posiciones = await this.consultarPosicionesCronologicas(porTramo);
-    const porCandidata = new Map<CandidataEnTramo<InstalacionCandidata>, PosicionCronologicaGeocerca[]>();
+    const porCandidata = new Map<
+      CandidataEnTramo<InstalacionCandidata>,
+      PosicionCronologicaGeocerca[]
+    >();
     for (const p of posiciones) {
       const list = porCandidata.get(p.cand);
       if (list) list.push(p.row);
@@ -3270,7 +3471,8 @@ export class ReportesService {
 
       // Solo las geocercas del vehículo en que estuvo el equipo en este tramo (fase C).
       const geocercas = (porInstalacion.get(cand.idInstalacion) ?? []).filter(
-        (g) => cand.tramo.idProducto == null || g.idProducto === Number(cand.tramo.idProducto),
+        (g) =>
+          cand.tramo.idProducto == null || g.idProducto === Number(cand.tramo.idProducto),
       );
       // Última posición previa al periodo, dentro de la vigencia del tramo
       // (1 query indexada por IMEI y solo para equipos con posiciones en el
@@ -3289,13 +3491,10 @@ export class ReportesService {
         });
         for (const d of detectadas) {
           // Sin reingreso: tiempo comprobado hasta la última posición del periodo (está fuera).
-          const hasta =
-            d.fechaReingreso ?? serie[serie.length - 1]?.fechaHora ?? null;
+          const hasta = d.fechaReingreso ?? serie[serie.length - 1]?.fechaHora ?? null;
           const tiempoAcumuladoSegundos =
             d.duracionFueraSegundos ??
-            (d.fechaSalida && hasta
-              ? duracionSegundosEntre(d.fechaSalida, hasta)
-              : null);
+            (d.fechaSalida && hasta ? duracionSegundosEntre(d.fechaSalida, hasta) : null);
           salidas.push({
             idCliente: idCliente ?? cand.idClienteInstalacion ?? null,
             nombreCliente:
@@ -3321,9 +3520,7 @@ export class ReportesService {
 
     salidas.sort(
       (a, b) =>
-        String(a.fechaSalida ?? '').localeCompare(
-          String(b.fechaSalida ?? ''),
-        ) ||
+        String(a.fechaSalida ?? '').localeCompare(String(b.fechaSalida ?? '')) ||
         a.idDispositivo - b.idDispositivo ||
         a.idGeocerca - b.idGeocerca,
     );
@@ -3339,26 +3536,44 @@ export class ReportesService {
     idsProducto: number[],
     ids: number[] | null,
   ): Promise<Array<Geocercas & { vehiculos: Set<number> }>> {
-    const productos = [...new Set(idsProducto.filter((x) => Number.isFinite(x) && x > 0))];
-    const ligas: Array<{ idGeocerca: string | number; idProducto: string | number }> = productos.length
-      ? await this.geocercasRepo
-          .createQueryBuilder('g')
-          .innerJoin(ProductosGeocerca, 'pg', 'pg.idGeocerca = g.id AND pg.estatus = :activo')
-          .select(['g.id AS idGeocerca', 'pg.idProducto AS idProducto'])
-          .where('g.estatus = :activo', { activo: EstatusEnum.ACTIVO })
-          .andWhere('pg.idProducto IN (:...productos)', { productos })
-          .andWhere(ids?.length ? 'g.id IN (:...ids)' : '1 = 1', { ids: ids ?? [] })
-          .getRawMany()
-      : [];
+    const productos = [
+      ...new Set(idsProducto.filter((x) => Number.isFinite(x) && x > 0)),
+    ];
+    const ligas: Array<{ idGeocerca: string | number; idProducto: string | number }> =
+      productos.length
+        ? await this.geocercasRepo
+            .createQueryBuilder('g')
+            .innerJoin(
+              ProductosGeocerca,
+              'pg',
+              'pg.idGeocerca = g.id AND pg.estatus = :activo',
+            )
+            .select(['g.id AS idGeocerca', 'pg.idProducto AS idProducto'])
+            .where('g.estatus = :activo', { activo: EstatusEnum.ACTIVO })
+            .andWhere('pg.idProducto IN (:...productos)', { productos })
+            .andWhere(ids?.length ? 'g.id IN (:...ids)' : '1 = 1', { ids: ids ?? [] })
+            .getRawMany()
+        : [];
     const vehiculosDe = new Map<number, Set<number>>();
     for (const l of ligas) {
       const id = Number(l.idGeocerca);
-      vehiculosDe.set(id, (vehiculosDe.get(id) ?? new Set<number>()).add(Number(l.idProducto)));
+      vehiculosDe.set(
+        id,
+        (vehiculosDe.get(id) ?? new Set<number>()).add(Number(l.idProducto)),
+      );
     }
     const filas = vehiculosDe.size
-      ? await this.geocercasRepo.find({ where: { id: In([...vehiculosDe.keys()]) }, order: { id: 'ASC' } })
+      ? await this.geocercasRepo.find({
+          where: { id: In([...vehiculosDe.keys()]) },
+          order: { id: 'ASC' },
+        })
       : [];
-    const byId = new Map(filas.map((g) => [Number(g.id), Object.assign(g, { vehiculos: vehiculosDe.get(Number(g.id))! })]));
+    const byId = new Map(
+      filas.map((g) => [
+        Number(g.id),
+        Object.assign(g, { vehiculos: vehiculosDe.get(Number(g.id))! }),
+      ]),
+    );
     if (!ids?.length) return [...byId.values()];
     const missing = ids.filter((id) => !byId.has(id));
     if (missing.length) {
@@ -3373,9 +3588,14 @@ export class ReportesService {
   /** Posiciones de candidatas ya expandidas por tramo, con la candidata dueña de cada una. */
   private async consultarPosicionesCronologicas<T extends InstalacionCandidata>(
     porTramo: Array<CandidataEnTramo<T>>,
-  ): Promise<Array<{ imei: string; cand: CandidataEnTramo<T>; row: PosicionCronologicaGeocerca }>> {
+  ): Promise<
+    Array<{ imei: string; cand: CandidataEnTramo<T>; row: PosicionCronologicaGeocerca }>
+  > {
     if (!porTramo.length) return [];
-    const enTramos = condicionTramos('p', porTramo.map((c) => c.tramo));
+    const enTramos = condicionTramos(
+      'p',
+      porTramo.map((c) => c.tramo),
+    );
 
     const rows = await this.instalacionesRepo.manager
       .getRepository(Posiciones)
@@ -3431,12 +3651,7 @@ export class ReportesService {
     const qb = this.instalacionesRepo.manager
       .getRepository(Posiciones)
       .createQueryBuilder('p')
-      .select([
-        'p.id AS id',
-        'p.lat AS lat',
-        'p.lng AS lng',
-        'p.fechaHora AS fechaHora',
-      ])
+      .select(['p.id AS id', 'p.lat AS lat', 'p.lng AS lng', 'p.fechaHora AS fechaHora'])
       .where('p.imei = :imei', { imei })
       .andWhere('p.fechaHora < :fechaInicio', { fechaInicio });
     if (fechaMinima) {
@@ -3454,9 +3669,7 @@ export class ReportesService {
       id: Number(row.id),
       lat: Number(row.lat),
       lng: Number(row.lng),
-      fechaHora: formatFechaPosicion(
-        row.fechaHora as string | Date | null | undefined,
-      ),
+      fechaHora: formatFechaPosicion(row.fechaHora as string | Date | null | undefined),
     };
   }
 
@@ -3492,7 +3705,9 @@ export class ReportesService {
   }
 
   /** Un cliente se expande a él y sus hijos (spGetClientes); el alcance se usa tal cual. */
-  private async expandirClientes(clientes: number | AlcanceReporte): Promise<AlcanceReporte> {
+  private async expandirClientes(
+    clientes: number | AlcanceReporte,
+  ): Promise<AlcanceReporte> {
     if (typeof clientes !== 'number') return clientes;
     return this.tenantFilter.getClienteHijosIds(clientes);
   }
@@ -3518,14 +3733,9 @@ export class ReportesService {
     idClienteToken: number,
     idCliente: number,
   ): Promise<void> {
-    const scope = await this.tenantFilter.idsClientePermitidos(
-      rol,
-      idClienteToken,
-    );
+    const scope = await this.tenantFilter.idsClientePermitidos(rol, idClienteToken);
     if (!this.tenantFilter.clienteVisibleEnScope(scope, idCliente)) {
-      throw new ForbiddenException(
-        'No puedes generar reportes para ese cliente',
-      );
+      throw new ForbiddenException('No puedes generar reportes para ese cliente');
     }
   }
 
@@ -3558,9 +3768,7 @@ export class ReportesService {
     if (!ids?.length) return null;
     const unique = [
       ...new Set(
-        ids
-          .map((id) => Number(id))
-          .filter((id) => Number.isFinite(id) && id > 0),
+        ids.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0),
       ),
     ];
     return unique.length ? unique : null;
@@ -3569,11 +3777,7 @@ export class ReportesService {
   private normalizeValores(valores?: string[]): string[] {
     if (!valores?.length) return [];
     return [
-      ...new Set(
-        valores
-          .map((v) => String(v ?? '').trim())
-          .filter((v) => v !== ''),
-      ),
+      ...new Set(valores.map((v) => String(v ?? '').trim()).filter((v) => v !== '')),
     ];
   }
 
@@ -3611,13 +3815,12 @@ export class ReportesService {
     }
 
     if (filtro === 'imei' || filtro === 'numeroSerie') {
-      qb.innerJoin(
-        Dispositivos,
-        'd',
-        'd.id = i.idDispositivo',
-      ).andWhere('d.idTipoDispositivo <> :panel', {
-        panel: EnumTipoDispositivo.PANEL_ALARMA,
-      });
+      qb.innerJoin(Dispositivos, 'd', 'd.id = i.idDispositivo').andWhere(
+        'd.idTipoDispositivo <> :panel',
+        {
+          panel: EnumTipoDispositivo.PANEL_ALARMA,
+        },
+      );
 
       if (filtro === 'imei') {
         qb.andWhere('CAST(d.imei AS CHAR) IN (:...valores)', { valores });
@@ -3630,11 +3833,7 @@ export class ReportesService {
         'v',
         'v.idProducto = i.idProducto AND v.idCliente = i.idCliente',
       )
-        .innerJoin(
-          Dispositivos,
-          'd',
-          'd.id = i.idDispositivo',
-        )
+        .innerJoin(Dispositivos, 'd', 'd.id = i.idDispositivo')
         .andWhere('d.idTipoDispositivo <> :panel', {
           panel: EnumTipoDispositivo.PANEL_ALARMA,
         });
@@ -3647,9 +3846,7 @@ export class ReportesService {
     }
 
     const rows = await qb.getRawMany<{ id: string | number }>();
-    return rows
-      .map((r) => Number(r.id))
-      .filter((id) => Number.isFinite(id) && id > 0);
+    return rows.map((r) => Number(r.id)).filter((id) => Number.isFinite(id) && id > 0);
   }
 
   /** Puntos del cliente, de sus hijos o de sus clientes padre (los vehículos pueden usar los del padre). */
@@ -3669,7 +3866,10 @@ export class ReportesService {
             ]
           : clientes;
     const rows = await this.puntosRepo.find({
-      where: { id: In(ids), ...(familia ? { idCliente: In(familia.length ? familia : [0]) } : {}) },
+      where: {
+        id: In(ids),
+        ...(familia ? { idCliente: In(familia.length ? familia : [0]) } : {}),
+      },
     });
     const byId = new Map(rows.map((r) => [Number(r.id), r]));
     const missing = ids.filter((id) => !byId.has(id));
@@ -3717,11 +3917,7 @@ export class ReportesService {
       .leftJoin(CatMarcas, 'marVeh', 'marVeh.id = v.idMarcaVehiculo')
       .leftJoin(CatModelos, 'modVeh', 'modVeh.id = v.idModeloVehiculo')
       .leftJoin(CatTipoCombustible, 'tc', 'tc.id = v.idCombustible')
-      .leftJoin(
-        Activos,
-        'a',
-        'a.idProducto = i.idProducto AND a.idCliente = i.idCliente',
-      )
+      .leftJoin(Activos, 'a', 'a.idProducto = i.idProducto AND a.idCliente = i.idCliente')
       .leftJoin(
         Inmuebles,
         'inm',
@@ -3884,9 +4080,14 @@ export class ReportesService {
     const indice = new IndicePoi(validos);
     const margen = (p: PoiNorm) => ({
       dLat: p.radioMetros / 111_320,
-      dLng: p.radioMetros / Math.max(111_320 * Math.abs(Math.cos((p.lat * Math.PI) / 180)), 1),
+      dLng:
+        p.radioMetros /
+        Math.max(111_320 * Math.abs(Math.cos((p.lat * Math.PI) / 180)), 1),
     });
-    let latMin = Infinity, latMax = -Infinity, lngMin = Infinity, lngMax = -Infinity;
+    let latMin = Infinity,
+      latMax = -Infinity,
+      lngMin = Infinity,
+      lngMax = -Infinity;
     for (const p of validos) {
       const { dLat, dLng } = margen(p);
       latMin = Math.min(latMin, p.lat - dLat);
@@ -3897,7 +4098,10 @@ export class ReportesService {
 
     type Acum = { item: DispositivoPasoPoiItem; primeraMs: number; ultimaMs: number };
     const acumulado = new Map<number, Map<number, Acum>>();
-    const cond = condicionTramosPosicional('p', porTramo.map((c) => c.tramo));
+    const cond = condicionTramosPosicional(
+      'p',
+      porTramo.map((c) => c.tramo),
+    );
     const runner = this.instalacionesRepo.manager.connection.createQueryRunner();
     try {
       const filas = await runner.stream(
@@ -3960,7 +4164,9 @@ export class ReportesService {
     for (const [idPoi, dePoi] of acumulado) {
       salida.set(
         idPoi,
-        [...dePoi.values()].map((a) => a.item).sort((x, y) => x.idInstalacion - y.idInstalacion),
+        [...dePoi.values()]
+          .map((a) => a.item)
+          .sort((x, y) => x.idInstalacion - y.idInstalacion),
       );
     }
     return salida;
@@ -3974,7 +4180,10 @@ export class ReportesService {
     const { candidatos, fechaInicio, fechaFinal } = args;
     const porTramo = await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal);
     if (!porTramo.length) return [];
-    const enTramos = condicionTramos('p', porTramo.map((c) => c.tramo));
+    const enTramos = condicionTramos(
+      'p',
+      porTramo.map((c) => c.tramo),
+    );
 
     const rows = await this.instalacionesRepo.manager
       .getRepository(Posiciones)
@@ -4034,9 +4243,7 @@ export class ReportesService {
         lat: Number(row.lat),
         lng: Number(row.lng),
         estado: num(row.estado),
-        fechaHora: formatFechaPosicion(
-          row.fechaHora as string | Date | null | undefined,
-        ),
+        fechaHora: formatFechaPosicion(row.fechaHora as string | Date | null | undefined),
         velocidad: num(row.velocidad),
         direccion: num(row.direccion),
         odometro: num(row.odometro),
@@ -4077,7 +4284,10 @@ export class ReportesService {
     const { candidatos, fechaInicio, fechaFinal } = args;
     const porTramo = await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal);
     if (!porTramo.length) return [];
-    const enTramos = condicionTramos('up', porTramo.map((c) => c.tramo));
+    const enTramos = condicionTramos(
+      'up',
+      porTramo.map((c) => c.tramo),
+    );
 
     const rows = await this.instalacionesRepo.manager
       .getRepository(UltimaPosicion)
@@ -4137,9 +4347,7 @@ export class ReportesService {
         lat: Number(row.lat),
         lng: Number(row.lng),
         estado: num(row.estado),
-        fechaHora: formatFechaPosicion(
-          row.fechaHora as string | Date | null | undefined,
-        ),
+        fechaHora: formatFechaPosicion(row.fechaHora as string | Date | null | undefined),
         velocidad: num(row.velocidad),
         direccion: num(row.direccion),
         odometro: num(row.odometro),
@@ -4181,7 +4389,10 @@ export class ReportesService {
     const { candidatos, velocidadMin, fechaInicio, fechaFinal } = args;
     const porTramo = await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal);
     if (!porTramo.length) return [];
-    const enTramos = condicionTramos('p', porTramo.map((c) => c.tramo));
+    const enTramos = condicionTramos(
+      'p',
+      porTramo.map((c) => c.tramo),
+    );
 
     const rows = await this.instalacionesRepo.manager
       .getRepository(Posiciones)
@@ -4219,9 +4430,7 @@ export class ReportesService {
         estado: num(row.estado),
         ignicion: num(row.ignicion),
         velocidad: num(row.velocidad),
-        fechaHora: formatFechaPosicion(
-          row.fechaHora as string | Date | null | undefined,
-        ),
+        fechaHora: formatFechaPosicion(row.fechaHora as string | Date | null | undefined),
         modelo: cand.modelo,
         numeroSerie: cand.numeroSerie,
         imagen: cand.imagen,
