@@ -225,6 +225,23 @@ describe('armarJornada', () => {
     expect(j.jornadaMin).toBe(7);
   });
 
+  it('los tiempos del día suman 24 h aunque haya muchos tramos', () => {
+    // Tramos de 22 s (0.37 min, que redondeado es 0.4): sumar los redondeados pasaba de 24 h.
+    const puntos = [p('2026-11-11T23:59:58', { ignicion: 1, velocidad: 0 })];
+    for (let s = 0, k = 0; s < 86_400; s += 22, k++) {
+      const hh = String(Math.floor(s / 3600)).padStart(2, '0');
+      const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+      const ss = String(s % 60).padStart(2, '0');
+      puntos.push(
+        p(`2026-11-12T${hh}:${mm}:${ss}`, { ignicion: 1, velocidad: k % 2 ? 30 : 0 }),
+      );
+    }
+    const j = armarJornada('2026-11-12', puntos, { umbralSinDatosMin: 60 });
+    const t = j.tiempos;
+    expect(t.movimientoMin + t.detenidoEncendidoMin).toBeLessThanOrEqual(1440);
+    expect(j.horasMotor).toBeLessThanOrEqual(24);
+  });
+
   it('equipo sin ignición (teléfono): detenido/movimiento y sin ciclos de motor', () => {
     const puntos = [
       p('2026-11-12T09:00:00', { velocidad: 0 }),

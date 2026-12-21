@@ -421,9 +421,9 @@ function ciclosDeMotor(
       if (t.velocidadMax != null) {
         actual.velocidadMax = Math.max(actual.velocidadMax ?? 0, t.velocidadMax);
       }
-      if (t.tipo === 'detenido_encendido') actual.detenidoEncendidoMin += t.min;
+      if (t.tipo === 'detenido_encendido') actual.detenidoEncendidoMin += minExactos(t);
     } else if (t.tipo === 'sin_datos' && actual) {
-      actual.pendienteSinDatos += t.min;
+      actual.pendienteSinDatos += minExactos(t);
     } else if (t.tipo === 'apagado') {
       cerrar(t.inicio);
     }
@@ -434,6 +434,11 @@ function ciclosDeMotor(
     detenidoEncendidoMin: Math.round(c.detenidoEncendidoMin * 10) / 10,
     sinDatosMin: Math.round(c.sinDatosMin * 10) / 10,
   }));
+}
+
+/** Minutos de un tramo sin redondear (su `min` ya viene redondeado). */
+function minExactos(t: TramoOperacion): number {
+  return (msDeFecha(t.fin) - msDeFecha(t.inicio)) / MS_MIN;
 }
 
 /**
@@ -481,7 +486,8 @@ export function armarJornada(
   };
   let kmExacto = 0;
   for (const t of tramos) {
-    tiempos[claveTiempo[t.tipo]] += t.min;
+    // Con la hora exacta: sumar los `min` ya redondeados de cada tramo pasaba de 24 h.
+    tiempos[claveTiempo[t.tipo]] += minExactos(t);
     kmExacto += t.km;
   }
   for (const k of Object.keys(tiempos) as Array<keyof TiemposJornada>) {
