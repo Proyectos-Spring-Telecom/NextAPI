@@ -227,6 +227,11 @@ export type VelocidadItem = {
   idProducto: number | null;
 };
 
+/** Sin `page`/`limit`, Velocidad responde completo solo hasta este número de filas. */
+export const MAX_FILAS_VELOCIDAD = 100_000;
+/** Ids por consulta al traer los datos de las filas elegidas. */
+const LOTE_IDS_VELOCIDAD = 5000;
+
 export type VelocidadResult = {
   idCliente: number | null;
   fechaInicio: string;
@@ -1062,7 +1067,7 @@ export class ReportesService {
     idClienteToken: number,
     rol: number,
     idUsuario: number,
-  ): Promise<{ data: VelocidadResult }> {
+  ): Promise<{ data: VelocidadResult; paginated?: Paginated }> {
     try {
       const { idCliente, alcance } = await this.resolverAlcanceReporte(
         rol,
@@ -1117,12 +1122,29 @@ export class ReportesService {
         };
       }
 
-      const posiciones = await this.consultarPosicionesPorVelocidad({
+      const paginar = dto.page != null || dto.limit != null;
+      const page = Math.max(1, Math.trunc(Number(dto.page) || 1));
+      const limit = Math.min(1000, Math.max(1, Math.trunc(Number(dto.limit) || 100)));
+      const { total, posiciones } = await this.consultarPosicionesPorVelocidad({
         candidatos,
         velocidadMin,
         fechaInicio,
         fechaFinal,
+        pagina: paginar ? { page, limit } : null,
       });
+      if (paginar) {
+        return {
+          data: {
+            idCliente,
+            fechaInicio,
+            fechaFinal,
+            velocidad: velocidadMin,
+            total,
+            posiciones,
+          },
+          paginated: { total, page, limit, totalPages: Math.ceil(total / limit) },
+        };
+      }
 
       return {
         data: {
@@ -1130,7 +1152,7 @@ export class ReportesService {
           fechaInicio,
           fechaFinal,
           velocidad: velocidadMin,
-          total: posiciones.length,
+          total,
           posiciones,
         },
       };
@@ -4380,48 +4402,83 @@ export class ReportesService {
     return result;
   }
 
+  /**
+   * Posiciones con `Velocidad >= velocidadMin` dentro de los tramos de vigencia,
+   * la más reciente primero. Dos pasadas:
+   * 1. Id, IMEI y hora de las que cumplen, con condiciones simples (IMEI, rango
+   *    total y velocidad). El tramo se revisa aquí: la condición con un OR por
+   *    tramo hacía que MySQL evaluara cientos de términos por fila (35 s con
+   *    toda la flota y 21 días contra 3.5 s así).
+   * 2. Los datos completos solo de la página pedida (o de todas, hasta
+   *    `MAX_FILAS_VELOCIDAD`).
+   */
   private async consultarPosicionesPorVelocidad(args: {
     candidatos: InstalacionCandidataVehiculo[];
     velocidadMin: number;
     fechaInicio: string;
     fechaFinal: string;
-  }): Promise<VelocidadItem[]> {
-    const { candidatos, velocidadMin, fechaInicio, fechaFinal } = args;
+    pagina: { page: number; limit: number } | null;
+  }): Promise<{ total: number; posiciones: VelocidadItem[] }> {
+    const { candidatos, velocidadMin, fechaInicio, fechaFinal, pagina } = args;
     const porTramo = await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal);
-    if (!porTramo.length) return [];
-    const enTramos = condicionTramos(
-      'p',
-      porTramo.map((c) => c.tramo),
-    );
+    if (!porTramo.length) return { total: 0, posiciones: [] };
 
-    const rows = await this.instalacionesRepo.manager
-      .getRepository(Posiciones)
-      .createQueryBuilder('p')
-      .select([
-        'p.id AS idPosicion',
-        'CAST(p.imei AS CHAR) AS imei',
-        'p.lat AS lat',
-        'p.lng AS lng',
-        'p.estado AS estado',
-        'p.fechaHora AS fechaHora',
-        'p.velocidad AS velocidad',
-        'p.ignicion AS ignicion',
-      ])
-      .where(enTramos.sql, enTramos.params)
-      .andWhere('p.velocidad >= :velocidadMin', { velocidadMin })
-      .orderBy('p.fechaHora', 'DESC')
-      .addOrderBy('p.id', 'DESC')
-      .getRawMany<Record<string, unknown>>();
+    const porImei = new Map<string, typeof porTramo>();
+    let desde = porTramo[0].tramo.desde;
+    let hasta = porTramo[0].tramo.hasta;
+    for (const c of porTramo) {
+      const lista = porImei.get(c.imei) ?? [];
+      lista.push(c);
+      porImei.set(c.imei, lista);
+      if (c.tramo.desde < desde) desde = c.tramo.desde;
+      if (c.tramo.hasta > hasta) hasta = c.tramo.hasta;
+    }
 
-    const result: VelocidadItem[] = [];
-    for (const row of rows) {
-      const imei = String(row.imei ?? '').trim();
-      const cand = ubicarCandidata(porTramo, imei, row.fechaHora);
-      if (!cand) continue;
+    const manager = this.instalacionesRepo.manager;
+    const claves = (await manager.query(
+      `SELECT p.Id AS id, CAST(p.Imei AS CHAR) AS imei, p.FechaHora AS fechaHora
+         FROM Posiciones p
+        WHERE p.Imei IN (?) AND p.FechaHora BETWEEN ? AND ? AND p.Velocidad >= ?
+        ORDER BY p.FechaHora DESC, p.Id DESC`,
+      [[...porImei.keys()], desde, hasta, velocidadMin],
+    )) as Array<{ id: number | string; imei: string; fechaHora: unknown }>;
 
-      result.push({
+    const elegidas: Array<{ id: number; cand: (typeof porTramo)[number] }> = [];
+    for (const k of claves) {
+      const imei = String(k.imei ?? '').trim();
+      const cand = ubicarCandidata(porImei.get(imei) ?? [], imei, k.fechaHora);
+      if (cand) elegidas.push({ id: Number(k.id), cand });
+    }
+    const total = elegidas.length;
+    if (!pagina && total > MAX_FILAS_VELOCIDAD) {
+      throw new BadRequestException(
+        `El periodo tiene ${total.toLocaleString('en-US')} posiciones sobre esa velocidad y la respuesta completa admite hasta ` +
+          `${MAX_FILAS_VELOCIDAD.toLocaleString('en-US')}. Usa \`page\` y \`limit\`, sube la velocidad o acorta el periodo.`,
+      );
+    }
+    const tramo = pagina
+      ? elegidas.slice((pagina.page - 1) * pagina.limit, pagina.page * pagina.limit)
+      : elegidas;
+
+    const datos = new Map<number, Record<string, unknown>>();
+    for (let i = 0; i < tramo.length; i += LOTE_IDS_VELOCIDAD) {
+      const ids = tramo.slice(i, i + LOTE_IDS_VELOCIDAD).map((e) => e.id);
+      const filas = (await manager.query(
+        `SELECT p.Id AS id, p.Lat AS lat, p.Lng AS lng, p.Estado AS estado, p.FechaHora AS fechaHora,
+                p.Velocidad AS velocidad, p.Ignicion AS ignicion
+           FROM Posiciones p WHERE p.Id IN (?)`,
+        [ids],
+      )) as Array<Record<string, unknown>>;
+      for (const f of filas) datos.set(Number(f.id), f);
+    }
+
+    const posiciones: VelocidadItem[] = [];
+    for (const { id, cand } of tramo) {
+      const row = datos.get(id);
+      if (!row) continue;
+      posiciones.push({
         imei: imeiToString(cand.imei) ?? cand.imei,
-        id: Number(row.idPosicion),
+        id,
         placas: cand.placas,
         economico: cand.economico,
         descripcion: cand.nombreProducto ?? cand.economico,
@@ -4437,8 +4494,7 @@ export class ReportesService {
         idProducto: cand.idProducto,
       });
     }
-
-    return result;
+    return { total, posiciones };
   }
 }
 

@@ -11,20 +11,17 @@ import {
   IsOptional,
   IsString,
   Matches,
+  Max,
   Min,
   ValidateIf,
 } from 'class-validator';
-import {
-  FILTROS_PASO_POR_POI,
-  type FiltroPasoPorPoi,
-} from './paso-por-poi.dto';
+import { FILTROS_PASO_POR_POI, type FiltroPasoPorPoi } from './paso-por-poi.dto';
 
 /**
  * Misma convención que histórico de monitoreo / `Posiciones.FechaHora`
  * (hora de pared, sin zona).
  */
-const FECHA_REPORTE_RE =
-  /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$/;
+const FECHA_REPORTE_RE = /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$/;
 
 export class VelocidadDto {
   @ApiPropertyOptional({
@@ -84,8 +81,7 @@ export class VelocidadDto {
   @IsString()
   @IsNotEmpty()
   @Matches(FECHA_REPORTE_RE, {
-    message:
-      'fechaInicio debe ser YYYY-MM-DD, YYYY-MM-DD HH:mm:ss o ISO 8601',
+    message: 'fechaInicio debe ser YYYY-MM-DD, YYYY-MM-DD HH:mm:ss o ISO 8601',
   })
   fechaInicio!: string;
 
@@ -97,8 +93,7 @@ export class VelocidadDto {
   @IsString()
   @IsNotEmpty()
   @Matches(FECHA_REPORTE_RE, {
-    message:
-      'fechaFinal debe ser YYYY-MM-DD, YYYY-MM-DD HH:mm:ss o ISO 8601',
+    message: 'fechaFinal debe ser YYYY-MM-DD, YYYY-MM-DD HH:mm:ss o ISO 8601',
   })
   fechaFinal!: string;
 
@@ -111,4 +106,27 @@ export class VelocidadDto {
   @IsOptional()
   @IsBoolean()
   incluirJornada?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Página (1..N). Con `page` o `limit` la respuesta va paginada (`data.posiciones` = solo esa página, ' +
+      '`data.total` = todas) y se agrega `paginated`. Sin ambos, respuesta completa hasta 100,000 filas (más → 400).',
+    example: 1,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({
+    description: 'Filas por página (1..1000). Default 100 cuando se pagina.',
+    example: 100,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  limit?: number;
 }
