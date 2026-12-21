@@ -343,6 +343,8 @@ export const MAX_POSICIONES_DETALLE_DISTANCIA = 250_000;
 
 /** Instalaciones por consulta en `soloResumen`: acota la memoria a un lote. */
 const LOTE_DISTANCIA_RESUMEN = 50;
+/** Instalaciones por consulta en `posicionesOperacion` (jornada). */
+const LOTE_OPERACION = 50;
 
 /** Lo mínimo de una posición para los km de Distancia (`soloResumen`). */
 type PuntoDistancia = {
@@ -1808,6 +1810,7 @@ export class ReportesService {
    * tramos de vigencia que `distancia`, solo las columnas que usa el cálculo y
    * en orden ASC. Trae además las 6 h previas a `desde` para saber cómo
    * amaneció la unidad. Solo instalaciones con tramo de vigencia en el periodo.
+   * Entrega las unidades por lotes a `alLote`, en el orden de las instalaciones.
    */
   async posicionesOperacion(
     dto: ConsultaUnidades,
@@ -1816,17 +1819,20 @@ export class ReportesService {
     idClienteToken: number,
     rol: number,
     idUsuario: number,
-  ): Promise<{ idCliente: number | null; unidades: UnidadOperacion[] }> {
+    alLote: (unidades: UnidadOperacion[]) => void,
+  ): Promise<{ idCliente: number | null }> {
     const { idCliente, candidatos } = await this.candidatosDelAlcance(
       dto,
       idClienteToken,
       rol,
       idUsuario,
     );
-    return {
-      idCliente,
-      unidades: await this.posicionesDeCandidatos(candidatos, desde, hasta),
-    };
+    // Por lotes de instalaciones: en memoria solo las posiciones de un lote
+    // (toda la flota con 21 días eran ~1.5 millones de filas a la vez, 1.5 GB).
+    for (const lote of lotesPorInstalacion(candidatos, LOTE_OPERACION)) {
+      alLote(await this.posicionesDeCandidatos(lote, desde, hasta));
+    }
+    return { idCliente };
   }
 
   /** Instalaciones del alcance y filtro, sin posiciones (contadores, odómetro). */
@@ -1917,10 +1923,16 @@ export class ReportesService {
     }
     if (!unidades.size) return [];
 
-    const enTramos = condicionTramos(
-      'p',
-      porTramo.map((c) => c.tramo),
-    );
+    // Condiciones simples (IMEI y rango total); el tramo de cada fila se revisa
+    // abajo con `ubicarCandidata`. Un OR por tramo hacía que MySQL evaluara
+    // decenas de términos por fila (como en Velocidad).
+    const imeis = [...new Set(porTramo.map((c) => c.imei))];
+    let rangoDesde = porTramo[0].tramo.desde;
+    let rangoHasta = porTramo[0].tramo.hasta;
+    for (const c of porTramo) {
+      if (c.tramo.desde < rangoDesde) rangoDesde = c.tramo.desde;
+      if (c.tramo.hasta > rangoHasta) rangoHasta = c.tramo.hasta;
+    }
     const rows = await this.instalacionesRepo.manager
       .getRepository(Posiciones)
       .createQueryBuilder('p')
@@ -1938,7 +1950,11 @@ export class ReportesService {
         'p.radioM AS radioM',
         'p.odometro AS odometro',
       ])
-      .where(enTramos.sql, enTramos.params)
+      .where('p.imei IN (:...imeis)', { imeis })
+      .andWhere('p.fechaHora BETWEEN :rangoDesde AND :rangoHasta', {
+        rangoDesde,
+        rangoHasta,
+      })
       .orderBy('p.fechaHora', 'ASC')
       .addOrderBy('p.id', 'ASC')
       .getRawMany<Record<string, unknown>>();

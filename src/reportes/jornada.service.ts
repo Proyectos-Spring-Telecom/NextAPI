@@ -39,7 +39,9 @@ export function usuarioDe(req: {
 type EtiquetaUnidad = Omit<UnidadOperacion, 'puntos'>;
 
 /** Con `soloResumen`, cada día sin sus listas (`ResumenJornada`). */
-export type JornadaUnidad = EtiquetaUnidad & { jornadas: Array<JornadaDia | ResumenJornada> };
+export type JornadaUnidad = EtiquetaUnidad & {
+  jornadas: Array<JornadaDia | ResumenJornada>;
+};
 
 export type MotorUnidad = EtiquetaUnidad & {
   horasMotor: number;
@@ -180,24 +182,30 @@ export class JornadaService {
     // Los días que no han empezado no tienen jornada.
     const diasValidos = dias.filter((d) => msDeFecha(`${d}T00:00:00`) <= ahoraMs);
 
-    const { idCliente, unidades } = await this.reportes.posicionesOperacion(
+    // Cada lote se resume y se suelta: en memoria solo las posiciones de un lote.
+    const unidades: Array<{
+      unidad: Omit<UnidadOperacion, 'puntos'>;
+      jornadas: ReturnType<typeof jornadasDelPeriodo>;
+    }> = [];
+    const { idCliente } = await this.reportes.posicionesOperacion(
       dto,
       `${fechaInicio} 00:00:00`,
       `${fechaFinal} 23:59:59`,
       usuario.idClienteToken,
       usuario.rol,
       usuario.idUsuario,
+      (lote) => {
+        for (const { puntos, ...unidad } of lote) {
+          unidades.push({
+            unidad,
+            jornadas: jornadasDelPeriodo(puntos, diasValidos, ahoraMs),
+          });
+        }
+      },
     );
 
-    return {
-      idCliente,
-      fechaInicio,
-      fechaFinal,
-      unidades: unidades.map(({ puntos, ...unidad }) => ({
-        unidad,
-        jornadas: jornadasDelPeriodo(puntos, diasValidos, ahoraMs),
-      })),
-    };
+    unidades.sort((x, y) => x.unidad.idInstalacion - y.unidad.idInstalacion);
+    return { idCliente, fechaInicio, fechaFinal, unidades };
   }
 }
 

@@ -157,8 +157,11 @@ export class ReportesController {
       Number(req.user.rol),
       Number(req.user.userId),
     );
-    if (!dto.incluirJornada) return respuesta;
-    // Solo las unidades que aparecen en el reporte, ubicadas por IMEI.
+    const paginado = dto.page != null || dto.limit != null;
+    // Con páginas, la jornada va solo en la página 1 (es de todo el periodo, no de la página).
+    if (!dto.incluirJornada || (paginado && (dto.page ?? 1) > 1)) return respuesta;
+    // Sin páginas: solo las unidades que aparecen en el reporte, ubicadas por IMEI.
+    // Con páginas: todas las del alcance (la página 1 no trae todas las unidades).
     const imeis = new Set(respuesta.data.posiciones.map((p) => p.imei).filter(Boolean));
     const { data } = await this.jornadas.flotaDia(
       {
@@ -170,8 +173,10 @@ export class ReportesController {
       },
       usuarioDe(req),
     );
-    const jornadas = data.filas.filter((f) => f.imeis.some((i) => imeis.has(i)));
-    return { data: { ...respuesta.data, jornadas } };
+    const jornadas = paginado
+      ? data.filas
+      : data.filas.filter((f) => f.imeis.some((i) => imeis.has(i)));
+    return { ...respuesta, data: { ...respuesta.data, jornadas } };
   }
 
   @Post('posiciones')
