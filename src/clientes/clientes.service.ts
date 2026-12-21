@@ -389,6 +389,7 @@ LIMIT ? OFFSET ?`,
         `
 SELECT
   c.Id AS id,
+  c.IdPadre AS idPadre,
   c.Nombre AS nombre,
   c.ApellidoPaterno AS apellidoPaterno,
   c.ApellidoMaterno AS apellidoMaterno,
@@ -401,9 +402,11 @@ ORDER BY c.Id ASC
         [...tenant.params],
       );
 
+      // idPadre: lo usa la sombra de clientes de ShiftControl (POST /clientes/sync) para su jerarquía.
       const data = clientes.map((item) => ({
         ...item,
         id: Number(item.id),
+        idPadre: item.idPadre == null ? null : Number(item.idPadre),
       }));
 
       const result: ApiResponseCommon = {
