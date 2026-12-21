@@ -24,8 +24,13 @@ import {
 
 /** Unidad que no ha transmitido en el periodo pedido. */
 export type UnidadSinTransmisionItem = Omit<UnidadConsolaPorImei, 'canalesActivos'> & {
-  /** `YYYY-MM-DDTHH:mm:ss` de la última transmisión; null si nunca transmitió. */
+  /**
+   * `YYYY-MM-DDTHH:mm:ss` en que llegó al servidor lo último que mandó el equipo
+   * (`UltimaPosicion.FhRegistro`); null si nunca transmitió.
+   */
   ultimaTransmision: string | null;
+  /** Hora que el equipo le puso a esa posición (`UltimaPosicion.FechaHora`). */
+  ultimaPosicion: string | null;
   nuncaTransmitio: boolean;
   minutosSinTransmitir: number | null;
   diasSinTransmitir: number | null;
@@ -43,9 +48,14 @@ export type SinTransmisionResult = {
   /** Hora de pared de la consulta y del corte (ahora − días). */
   fechaConsulta: string;
   fechaCorte: string;
-  /** Unidades evaluadas (todas las del alcance / cliente). */
+  /** Unidades evaluadas (todas las del alcance / cliente, sin paneles de alarma). */
   totalUnidades: number;
+  /** Filas de `data`: `totalSinTransmitir` + `totalNuncaTransmitieron`. */
   total: number;
+  /** Transmitieron alguna vez y llevan más del corte sin hacerlo. */
+  totalSinTransmitir: number;
+  /** Nunca transmitieron en la instalación vigente (equipo sin activar o mal instalado). */
+  totalNuncaTransmitieron: number;
   data: UnidadSinTransmisionItem[];
 };
 
@@ -53,9 +63,14 @@ export type SinTransmisionResult = {
 const LOTE_IMEIS = 500;
 
 /**
- * Consola → Sin Transmisión: unidades activas del alcance cuya última
- * transmisión (`UltimaPosicion`, una fila por IMEI) es anterior a
- * (ahora − días), o que nunca han transmitido. Solo lectura.
+ * Consola → Sin Transmisión: unidades activas del alcance (sin paneles de
+ * alarma, que no mandan posiciones) cuya última transmisión es anterior a
+ * (ahora − corte), o que nunca han transmitido. Solo lectura.
+ *
+ * Transmitir = que llegue algo al servidor: se mide con `FhRegistro` (hora de
+ * llegada), no con la hora del equipo. Un equipo que descarga posiciones
+ * guardadas sí está transmitiendo, y un reloj mal puesto no lo marca.
+ * Mismo criterio que el reporte de flota (allá con 15 min, aquí el corte pedido).
  */
 @Injectable()
 export class ConsolaSinTransmisionService {
@@ -92,7 +107,7 @@ export class ConsolaSinTransmisionService {
       const data: UnidadSinTransmisionItem[] = [];
       for (const { canalesActivos: _c, ...unidad } of unidades) {
         const up = ultimas.get(unidad.imei) ?? null;
-        const ultimaTransmision = up?.fechaHora ?? null;
+        const ultimaTransmision = up?.fhRegistro ?? null;
         const { incluir, minutosSinTransmitir } = evaluarSinTransmisionMinutos(
           ultimaTransmision,
           fechaConsulta,
@@ -102,6 +117,7 @@ export class ConsolaSinTransmisionService {
         data.push({
           ...unidad,
           ultimaTransmision,
+          ultimaPosicion: up?.fechaHora ?? null,
           nuncaTransmitio: ultimaTransmision == null,
           minutosSinTransmitir,
           diasSinTransmitir:
@@ -126,6 +142,8 @@ export class ConsolaSinTransmisionService {
         fechaCorte,
         totalUnidades: unidades.length,
         total: data.length,
+        totalSinTransmitir: data.filter((d) => !d.nuncaTransmitio).length,
+        totalNuncaTransmitieron: data.filter((d) => d.nuncaTransmitio).length,
         data,
       };
     } catch (error) {
@@ -143,6 +161,7 @@ export class ConsolaSinTransmisionService {
       string,
       {
         fechaHora: string | null;
+        fhRegistro: string | null;
         lat: number | null;
         lng: number | null;
         estado: number | null;
@@ -154,6 +173,7 @@ export class ConsolaSinTransmisionService {
       string,
       {
         fechaHora: string | null;
+        fhRegistro: string | null;
         lat: number | null;
         lng: number | null;
         estado: number | null;
@@ -172,6 +192,7 @@ export class ConsolaSinTransmisionService {
         .createQueryBuilder('up')
         .select('CAST(up.imei AS CHAR)', 'imei')
         .addSelect('up.fechaHora', 'fechaHora')
+        .addSelect('up.fhRegistro', 'fhRegistro')
         .addSelect('up.lat', 'lat')
         .addSelect('up.lng', 'lng')
         .addSelect('up.estado', 'estado')
@@ -193,6 +214,10 @@ export class ConsolaSinTransmisionService {
         if (!imei) continue;
         mapa.set(imei, {
           fechaHora: formatFechaPosicion(row.fechaHora as string | Date | null),
+          // Filas viejas sin hora de llegada: la del equipo.
+          fhRegistro: formatFechaPosicion(
+            (row.fhRegistro ?? row.fechaHora) as string | Date | null,
+          ),
           lat: num(row.lat),
           lng: num(row.lng),
           estado: num(row.estado),

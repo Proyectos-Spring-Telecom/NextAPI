@@ -914,6 +914,14 @@ Con lotes de 50 cada minuto, un aviso de 300 usuarios son 6 correos y tarda unos
 - La respuesta agrega `horas`; `dias` llega en `null` cuando se pidió por horas.
 - **Nota:** una unidad apagada que tiene el heartbeat largo puede tardar en reportar. Para "en el transcurso del día" conviene un corte de 1 a 2 horas.
 
+### `POST /consola/sin-transmision`: se mide por la llegada al servidor (21/12/2026)
+
+- **Antes:** `ultimaTransmision` era la hora que el equipo le puso a su última posición. Un equipo que descargaba posiciones guardadas, o que tenía el reloj mal, salía como «sin transmisión» aunque sí estaba transmitiendo.
+- **Ahora:** `ultimaTransmision` es la hora en que llegó al servidor lo último que mandó (`FhRegistro`), el mismo criterio del reporte de flota (allá con 15 minutos, aquí con el corte pedido). La hora del equipo viene en el campo nuevo `ultimaPosicion`.
+- **Nuevos totales:** `totalSinTransmitir` (transmitieron alguna vez y llevan más del corte sin hacerlo) y `totalNuncaTransmitieron` (nunca transmitieron en la instalación vigente: equipo sin activar o mal instalado). `total` sigue siendo la suma y `data` trae a las dos, con `nuncaTransmitio`.
+- **El front debe mostrar las dos cifras por separado.** Son problemas distintos: falla de comunicación contra instalación pendiente.
+- Los paneles de alarma no se cuentan: no mandan posiciones.
+
 ### Consola: solo alerta primaria, geocerca y paneles
 
 - **Desde este despliegue,** solo abren incidente en Consola:
