@@ -229,6 +229,8 @@ export type VelocidadItem = {
 
 /** Sin `page`/`limit`, Velocidad responde completo solo hasta este número de filas. */
 export const MAX_FILAS_VELOCIDAD = 100_000;
+/** Filas por página de Velocidad: el mes de toda la flota cabe en ~40 páginas (límite de 100 peticiones por minuto). */
+export const MAX_LIMIT_VELOCIDAD = 10_000;
 /** Ids por consulta al traer los datos de las filas elegidas. */
 const LOTE_IDS_VELOCIDAD = 5000;
 
@@ -1139,7 +1141,10 @@ export class ReportesService {
 
       const paginar = dto.page != null || dto.limit != null;
       const page = Math.max(1, Math.trunc(Number(dto.page) || 1));
-      const limit = Math.min(1000, Math.max(1, Math.trunc(Number(dto.limit) || 100)));
+      const limit = Math.min(
+        MAX_LIMIT_VELOCIDAD,
+        Math.max(1, Math.trunc(Number(dto.limit) || 100)),
+      );
       const { total, posiciones } = await this.consultarPosicionesPorVelocidad({
         candidatos,
         velocidadMin,

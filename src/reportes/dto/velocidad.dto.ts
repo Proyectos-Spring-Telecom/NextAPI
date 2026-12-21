@@ -120,13 +120,13 @@ export class VelocidadDto {
   page?: number;
 
   @ApiPropertyOptional({
-    description: 'Filas por página (1..1000). Default 100 cuando se pagina.',
+    description: 'Filas por página (1..10000). Default 100 cuando se pagina.',
     example: 100,
   })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(1000)
+  @Max(10000)
   limit?: number;
 }
