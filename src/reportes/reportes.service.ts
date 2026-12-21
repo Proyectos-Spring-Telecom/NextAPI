@@ -845,6 +845,19 @@ export class ReportesService {
    * la página 1 calcula y guarda; las siguientes de la misma consulta y usuario
    * lo reusan durante 5 min.
    */
+  /**
+   * Velocidad paginada: la página 1 lee el periodo y guarda las posiciones que
+   * cumplen (id + unidad); las siguientes de la misma consulta y usuario solo
+   * traen sus filas durante 5 min (~6 s → décimas por página).
+   */
+  private readonly cacheVelocidad = new CachePaginas<
+    Array<{ id: number; cand: InstalacionCandidataVehiculo & { tramo: TramoEnPeriodo } }>
+  >({
+    vigenciaMs: 5 * 60_000,
+    maxEntradas: 6,
+    maxRenglones: 2_000_000,
+  });
+
   private readonly cacheDistancia = new CachePaginas<{
     base: Omit<DistanciaResult, 'recorridos' | 'filas'>;
     recorridos: DistanciaRecorridoItem[];
@@ -1131,6 +1144,19 @@ export class ReportesService {
         fechaInicio,
         fechaFinal,
         pagina: paginar ? { page, limit } : null,
+        clave: paginar
+          ? claveConsulta({
+              idUsuario,
+              rol,
+              idClienteToken,
+              idCliente: dto.idCliente ?? null,
+              filtro: dto.filtro ?? null,
+              valores: dto.valores ?? null,
+              fechaInicio: dto.fechaInicio,
+              fechaFinal: dto.fechaFinal,
+              velocidad: velocidadMin,
+            })
+          : null,
       });
       if (paginar) {
         return {
@@ -4418,10 +4444,48 @@ export class ReportesService {
     fechaInicio: string;
     fechaFinal: string;
     pagina: { page: number; limit: number } | null;
+    /** Con página: llave de la caché (la página 1 siempre recalcula). */
+    clave: string | null;
   }): Promise<{ total: number; posiciones: VelocidadItem[] }> {
-    const { candidatos, velocidadMin, fechaInicio, fechaFinal, pagina } = args;
+    const { candidatos, velocidadMin, fechaInicio, fechaFinal, pagina, clave } = args;
+    const guardadas =
+      clave && pagina && pagina.page > 1 ? this.cacheVelocidad.obtener(clave) : undefined;
+    const elegidas =
+      guardadas ??
+      (await this.elegirPosicionesPorVelocidad(
+        candidatos,
+        velocidadMin,
+        fechaInicio,
+        fechaFinal,
+      ));
+    if (clave && !guardadas)
+      this.cacheVelocidad.guardar(clave, elegidas, elegidas.length);
+    const total = elegidas.length;
+    if (!pagina && total > MAX_FILAS_VELOCIDAD) {
+      throw new BadRequestException(
+        `El periodo tiene ${total.toLocaleString('en-US')} posiciones sobre esa velocidad y la respuesta completa admite hasta ` +
+          `${MAX_FILAS_VELOCIDAD.toLocaleString('en-US')}. Usa \`page\` y \`limit\`, sube la velocidad o acorta el periodo.`,
+      );
+    }
+    return this.armarPosicionesVelocidad(
+      pagina
+        ? elegidas.slice((pagina.page - 1) * pagina.limit, pagina.page * pagina.limit)
+        : elegidas,
+      total,
+    );
+  }
+
+  /** Pasada 1: id y unidad de las posiciones que cumplen, la más reciente primero. */
+  private async elegirPosicionesPorVelocidad(
+    candidatos: InstalacionCandidataVehiculo[],
+    velocidadMin: number,
+    fechaInicio: string,
+    fechaFinal: string,
+  ): Promise<
+    Array<{ id: number; cand: InstalacionCandidataVehiculo & { tramo: TramoEnPeriodo } }>
+  > {
     const porTramo = await this.candidatasPorTramo(candidatos, fechaInicio, fechaFinal);
-    if (!porTramo.length) return { total: 0, posiciones: [] };
+    if (!porTramo.length) return [];
 
     const porImei = new Map<string, typeof porTramo>();
     let desde = porTramo[0].tramo.desde;
@@ -4449,17 +4513,18 @@ export class ReportesService {
       const cand = ubicarCandidata(porImei.get(imei) ?? [], imei, k.fechaHora);
       if (cand) elegidas.push({ id: Number(k.id), cand });
     }
-    const total = elegidas.length;
-    if (!pagina && total > MAX_FILAS_VELOCIDAD) {
-      throw new BadRequestException(
-        `El periodo tiene ${total.toLocaleString('en-US')} posiciones sobre esa velocidad y la respuesta completa admite hasta ` +
-          `${MAX_FILAS_VELOCIDAD.toLocaleString('en-US')}. Usa \`page\` y \`limit\`, sube la velocidad o acorta el periodo.`,
-      );
-    }
-    const tramo = pagina
-      ? elegidas.slice((pagina.page - 1) * pagina.limit, pagina.page * pagina.limit)
-      : elegidas;
+    return elegidas;
+  }
 
+  /** Pasada 2: datos completos de las posiciones elegidas, en el mismo orden. */
+  private async armarPosicionesVelocidad(
+    tramo: Array<{
+      id: number;
+      cand: InstalacionCandidataVehiculo & { tramo: TramoEnPeriodo };
+    }>,
+    total: number,
+  ): Promise<{ total: number; posiciones: VelocidadItem[] }> {
+    const manager = this.instalacionesRepo.manager;
     const datos = new Map<number, Record<string, unknown>>();
     for (let i = 0; i < tramo.length; i += LOTE_IDS_VELOCIDAD) {
       const ids = tramo.slice(i, i + LOTE_IDS_VELOCIDAD).map((e) => e.id);
