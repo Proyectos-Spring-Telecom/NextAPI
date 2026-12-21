@@ -1,4 +1,3 @@
-import axios from 'axios';
 import { ServiceUnavailableException } from '@nestjs/common';
 import {
   direccionCorta,
@@ -6,24 +5,27 @@ import {
   MAX_EN_COLA,
 } from './geocodificacion.service';
 
-function servicio(get: jest.Mock) {
-  jest.spyOn(axios, 'create').mockReturnValue({ get } as never);
-  const config = {
-    get: (k: string) => (k === 'NOMINATIM_MIN_INTERVAL_MS' ? 0 : undefined),
-  };
-  return new GeocodificacionService(config as never);
-}
-
 const ZOCALO = {
   display_name: 'Plaza de la Constitución, Centro, Ciudad de México, 06060, México',
   address: {
     road: 'Plaza de la Constitución',
     neighbourhood: 'Centro',
     city: 'Ciudad de México',
+    state: 'Ciudad de México',
+    postcode: '06060',
   },
 };
-
-afterEach(() => jest.restoreAllMocks());
+const original = global.fetch;
+function conFetch(fn: jest.Mock) {
+  global.fetch = fn as unknown as typeof fetch;
+  return new GeocodificacionService({
+    get: (k: string) => (k === 'GEOCODIFICACION_INTERVALO_MS' ? 0 : undefined),
+  } as never);
+}
+const ok = (data: unknown) => ({ ok: true, json: async () => data });
+afterEach(() => {
+  global.fetch = original;
+});
 
 describe('GeocodificacionService', () => {
   it('dirección corta igual que sionAPI', () => {
@@ -33,41 +35,41 @@ describe('GeocodificacionService', () => {
     expect(direccionCorta(undefined, 'completa')).toBe('completa');
   });
 
-  it('reversa usa la caché por coordenada redondeada', async () => {
-    const get = jest.fn(async () => ({ data: ZOCALO }));
-    const svc = servicio(get);
-    const a = await svc.reversa(19.43261, -99.13321);
-    const b = await svc.reversa(19.43264, -99.13318);
-    expect(a).toEqual({
+  it('reversa y reporte de flota comparten caché: una sola consulta', async () => {
+    const f = jest.fn(async () => ok(ZOCALO));
+    const svc = conFetch(f);
+    expect(await svc.reversa(19.43261, -99.13321)).toEqual({
       address: 'Plaza de la Constitución, Centro, Ciudad de México',
       full: ZOCALO.display_name,
     });
-    expect(b).toBe(a);
-    expect(get).toHaveBeenCalledTimes(1);
+    expect(await svc.direccion(19.43264, -99.13318)).toBe(
+      'Plaza de la Constitución, Centro, Ciudad de México, Ciudad de México, 06060, México',
+    );
+    expect(f).toHaveBeenCalledTimes(1);
   });
 
   it('buscar regresa hasta el límite (máximo 5)', async () => {
-    const get = jest.fn(async (_url: string, opts: { params: { limit: number } }) => ({
-      data: Array.from({ length: opts.params.limit }, (_, i) => ({
-        lat: String(19 + i),
-        lon: '-99',
-        display_name: `r${i}`,
-      })),
-    }));
-    const svc = servicio(get);
+    const f = jest.fn(async (url: string) => {
+      const n = Number(new URL(url).searchParams.get('limit'));
+      return ok(
+        Array.from({ length: n }, (_, i) => ({
+          lat: String(19 + i),
+          lon: '-99',
+          display_name: `r${i}`,
+        })),
+      );
+    });
+    const svc = conFetch(f);
     expect(await svc.buscar('x', 9)).toHaveLength(5);
     expect(await svc.buscar('y')).toHaveLength(1);
   });
 
-  it('fila llena o Nominatim caído → 503', async () => {
-    const svc = servicio(jest.fn(() => new Promise(() => undefined)));
-    for (let i = 0; i < MAX_EN_COLA; i++) void svc.reversa(i, i).catch(() => undefined);
+  it('fila llena o Nominatim caído → 503 en los endpoints; null en el reporte', async () => {
+    const svc = conFetch(jest.fn(() => new Promise(() => undefined)));
+    for (let i = 0; i < MAX_EN_COLA; i++) void svc.direccion(i, i);
     await expect(svc.reversa(50, 50)).rejects.toBeInstanceOf(ServiceUnavailableException);
-    const caido = servicio(
-      jest.fn(async () => {
-        throw new Error('timeout');
-      }),
-    );
+    const caido = conFetch(jest.fn(async () => ({ ok: false, status: 502 })));
     await expect(caido.reversa(1, 1)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(await caido.direccion(2, 2)).toBeNull();
   });
 });

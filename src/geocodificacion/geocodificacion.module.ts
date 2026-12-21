@@ -5,5 +5,6 @@ import { GeocodificacionService } from './geocodificacion.service';
 @Module({
   controllers: [GeocodificacionController],
   providers: [GeocodificacionService],
+  exports: [GeocodificacionService],
 })
 export class GeocodificacionModule {}

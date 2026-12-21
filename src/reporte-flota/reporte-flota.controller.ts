@@ -1,5 +1,19 @@
-import { Controller, Get, Param, ParseIntPipe, Query, Request, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Controller,
+  Get,
+  Param,
+  ParseIntPipe,
+  Query,
+  Request,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiParam,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { UsuarioAlcance } from 'src/common/tenant-filter/tenant-filter.service';
 import { JwtAuthGuard } from 'src/guard/jwt-auth.guard';
@@ -7,8 +21,14 @@ import { RolesGuard } from 'src/guard/roles.guard';
 import { FiltroReporteFlotaDto } from './dto/filtro-reporte-flota.dto';
 import { ReporteFlotaService } from './reporte-flota.service';
 
-function alcanceDe(req: { user: { userId: unknown; idCliente: unknown; rol: unknown } }): UsuarioAlcance {
-  return { userId: Number(req.user.userId), idCliente: Number(req.user.idCliente), rol: Number(req.user.rol) };
+function alcanceDe(req: {
+  user: { userId: unknown; idCliente: unknown; rol: unknown };
+}): UsuarioAlcance {
+  return {
+    userId: Number(req.user.userId),
+    idCliente: Number(req.user.idCliente),
+    rol: Number(req.user.rol),
+  };
 }
 
 @ApiTags('Reporte de flota')
@@ -21,7 +41,8 @@ export class ReporteFlotaController {
 
   @Get()
   @ApiOperation({
-    summary: 'Reporte de flota: resumen y vehículos en movimiento con texto para WhatsApp',
+    summary:
+      'Reporte de flota: resumen y vehículos en movimiento con texto para WhatsApp',
     description: [
       'Reemplaza la vista legacy "Monitoreo — Reporte de Vehículos". Mismo alcance que `GET /monitoreo/list` (1–5 y 8 todo, 6 su cliente e hijos, 7/9 las asignadas); solo vehículos (tipo de producto 1).',
       '',
@@ -33,7 +54,10 @@ export class ReporteFlotaController {
       'Docs: `docs/front-next.md` §34.',
     ].join('\n'),
   })
-  @ApiResponse({ status: 200, description: '{ generadoEn, criterio, resumen, unidades[] }' })
+  @ApiResponse({
+    status: 200,
+    description: '{ generadoEn, criterio, resumen, unidades[] }',
+  })
   async reporte(@Query() q: FiltroReporteFlotaDto, @Request() req) {
     return this.service.reporte(alcanceDe(req), q.situacion ?? 'movimiento');
   }
@@ -46,8 +70,14 @@ export class ReporteFlotaController {
   })
   @ApiParam({ name: 'idInstalacion', type: Number })
   @ApiResponse({ status: 400, description: 'La instalación no es de un vehículo' })
-  @ApiResponse({ status: 404, description: 'Instalación no encontrada o fuera de alcance' })
-  async unidad(@Param('idInstalacion', ParseIntPipe) idInstalacion: number, @Request() req) {
+  @ApiResponse({
+    status: 404,
+    description: 'Instalación no encontrada o fuera de alcance',
+  })
+  async unidad(
+    @Param('idInstalacion', ParseIntPipe) idInstalacion: number,
+    @Request() req,
+  ) {
     return this.service.unidad(alcanceDe(req), idInstalacion);
   }
 }

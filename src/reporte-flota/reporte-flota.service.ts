@@ -1,11 +1,14 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EnumTipoProducto } from 'src/common/estatus.enum';
-import { TenantFilterService, UsuarioAlcance } from 'src/common/tenant-filter/tenant-filter.service';
+import {
+  TenantFilterService,
+  UsuarioAlcance,
+} from 'src/common/tenant-filter/tenant-filter.service';
 import { MonitoreoVehiculoItem } from 'src/monitoreo/monitoreo.mapper';
 import { MonitoreoService } from 'src/monitoreo/monitoreo.service';
 import { nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
-import { GeocodificacionService } from './geocodificacion.service';
+import { GeocodificacionService } from 'src/geocodificacion/geocodificacion.service';
 import {
   armarMensaje,
   clasificar,
@@ -55,7 +58,13 @@ export interface ReporteFlotaUnidad {
 export interface ReporteFlotaResponse {
   generadoEn: string;
   criterio: CriterioMovimiento;
-  resumen: { total: number; enMovimiento: number; detenidas: number; sinReporte: number; sinPosicion: number };
+  resumen: {
+    total: number;
+    enMovimiento: number;
+    detenidas: number;
+    sinReporte: number;
+    sinPosicion: number;
+  };
   unidades: ReporteFlotaUnidad[];
 }
 
@@ -64,7 +73,10 @@ export class ReporteFlotaService {
   private readonly criterio: CriterioMovimiento;
   private readonly precargaMax: number;
   /** Última dirección encontrada por instalación: la unidad en movimiento cambia de coordenada en cada consulta. */
-  private readonly ultimaDireccion = new Map<number, { lat: number; lng: number; texto: string }>();
+  private readonly ultimaDireccion = new Map<
+    number,
+    { lat: number; lng: number; texto: string }
+  >();
   /** Instalaciones esperando dirección, con su coordenada más reciente. */
   private readonly porResolver = new Map<number, { lat: number; lng: number }>();
   private trabajando = false;
@@ -87,13 +99,28 @@ export class ReporteFlotaService {
   }
 
   /** Vehículos del alcance del usuario con su resumen; `situacion` filtra la lista (el resumen es de todos). */
-  async reporte(alcance: UsuarioAlcance, situacion: SituacionUnidad | 'todas' = 'movimiento'): Promise<ReporteFlotaResponse> {
+  async reporte(
+    alcance: UsuarioAlcance,
+    situacion: SituacionUnidad | 'todas' = 'movimiento',
+  ): Promise<ReporteFlotaResponse> {
     const ahora = new Date();
     const pared = nowMexicoCityAsUtcDate();
-    const { posicion } = await this.monitoreo.listado(alcance.userId, alcance.idCliente, alcance.rol);
-    const vehiculos = posicion.filter((p) => Number(p.idTipoProducto) === EnumTipoProducto.VEHICULO) as MonitoreoVehiculoItem[];
+    const { posicion } = await this.monitoreo.listado(
+      alcance.userId,
+      alcance.idCliente,
+      alcance.rol,
+    );
+    const vehiculos = posicion.filter(
+      (p) => Number(p.idTipoProducto) === EnumTipoProducto.VEHICULO,
+    ) as MonitoreoVehiculoItem[];
 
-    const resumen = { total: vehiculos.length, enMovimiento: 0, detenidas: 0, sinReporte: 0, sinPosicion: 0 };
+    const resumen = {
+      total: vehiculos.length,
+      enMovimiento: 0,
+      detenidas: 0,
+      sinReporte: 0,
+      sinPosicion: 0,
+    };
     const clasificados = vehiculos.map((v) => {
       const s = clasificar(v, pared, this.criterio);
       if (s === 'movimiento') resumen.enMovimiento++;
@@ -118,22 +145,35 @@ export class ReporteFlotaService {
       porBuscar.push({ id: v.idInstalacion, lat: v.lat, lng: v.lng });
       // Mientras se busca la nueva, la última que se le encontró si no ha avanzado mucho.
       const previa = this.ultimaDireccion.get(v.idInstalacion);
-      const cercana = previa && distanciaM(previa, { lat: v.lat, lng: v.lng }) <= DIRECCION_VIGENTE_M ? previa.texto : null;
+      const cercana =
+        previa && distanciaM(previa, { lat: v.lat, lng: v.lng }) <= DIRECCION_VIGENTE_M
+          ? previa.texto
+          : null;
       return this.armar(v, s, cercana, cercana == null && this.geo.activa, ahora);
     });
 
     // Las que faltan se buscan en segundo plano (1 por segundo); la siguiente consulta ya las trae.
     // Primero las que no tienen ninguna dirección.
-    const sinNinguna = new Set(unidades.filter((u) => u.direccionPendiente).map((u) => u.idInstalacion));
+    const sinNinguna = new Set(
+      unidades.filter((u) => u.direccionPendiente).map((u) => u.idInstalacion),
+    );
     porBuscar.sort((a, b) => Number(sinNinguna.has(b.id)) - Number(sinNinguna.has(a.id)));
     this.encolar(porBuscar);
 
     // Misma convención que `fechaHora` (hora de pared de México marcada como UTC).
-    return { generadoEn: pared.toISOString(), criterio: this.criterio, resumen, unidades };
+    return {
+      generadoEn: pared.toISOString(),
+      criterio: this.criterio,
+      resumen,
+      unidades,
+    };
   }
 
   /** Una unidad con su dirección ya resuelta (espera a la geocodificación). */
-  async unidad(alcance: UsuarioAlcance, idInstalacion: number): Promise<ReporteFlotaUnidad> {
+  async unidad(
+    alcance: UsuarioAlcance,
+    idInstalacion: number,
+  ): Promise<ReporteFlotaUnidad> {
     await this.tenantFilter.assertInstalacionVisible(alcance, idInstalacion);
     const item = await this.monitoreo.obtenerPorInstalacion(idInstalacion);
     if (!item) throw new NotFoundException('Instalación no encontrada');
@@ -142,9 +182,17 @@ export class ReporteFlotaService {
     }
     const v = item as MonitoreoVehiculoItem;
     const ahora = new Date();
-    const dir = v.lat != null && v.lng != null ? await this.geo.direccion(v.lat, v.lng) : null;
-    if (dir && v.lat != null && v.lng != null) this.recordar(v.idInstalacion, v.lat, v.lng, dir);
-    return this.armar(v, clasificar(v, nowMexicoCityAsUtcDate(), this.criterio), dir, false, ahora);
+    const dir =
+      v.lat != null && v.lng != null ? await this.geo.direccion(v.lat, v.lng) : null;
+    if (dir && v.lat != null && v.lng != null)
+      this.recordar(v.idInstalacion, v.lat, v.lng, dir);
+    return this.armar(
+      v,
+      clasificar(v, nowMexicoCityAsUtcDate(), this.criterio),
+      dir,
+      false,
+      ahora,
+    );
   }
 
   /**
@@ -166,7 +214,10 @@ export class ReporteFlotaService {
     this.trabajando = true;
     try {
       while (this.porResolver.size) {
-        const [id, c] = this.porResolver.entries().next().value as [number, { lat: number; lng: number }];
+        const [id, c] = this.porResolver.entries().next().value as [
+          number,
+          { lat: number; lng: number },
+        ];
         this.porResolver.delete(id);
         try {
           const texto = await this.geo.direccion(c.lat, c.lng);
@@ -181,7 +232,8 @@ export class ReporteFlotaService {
   }
 
   private recordar(idInstalacion: number, lat: number, lng: number, texto: string): void {
-    if (this.ultimaDireccion.size >= 5000 && !this.ultimaDireccion.has(idInstalacion)) this.ultimaDireccion.clear();
+    if (this.ultimaDireccion.size >= 5000 && !this.ultimaDireccion.has(idInstalacion))
+      this.ultimaDireccion.clear();
     this.ultimaDireccion.set(idInstalacion, { lat, lng, texto });
   }
 
