@@ -120,6 +120,9 @@ export type ConsultaUnidades = {
   valores?: string[];
 };
 
+/** Modelos de rastreador que no reportan ignición (portátiles). */
+const MODELOS_SIN_IGNICION = ['Hope ZX'];
+
 /** Etiqueta de una instalación en los reportes de operación. */
 export type EtiquetaOperacion = {
   idInstalacion: number;
@@ -1993,9 +1996,10 @@ export class ReportesService {
   }
 
   /**
-   * IMEI de teléfonos y relojes: no tienen ignición, aunque la app de teléfonos
-   * manda `Ignicion` 0 en cada posición. En la jornada su ignición va en null,
-   * para que sus tramos salgan en movimiento o detenido y no apagados (21/12/2026).
+   * IMEI de teléfonos, relojes y rastreadores Hope ZX: no tienen ignición, aunque
+   * la app de teléfonos y el Hope ZX mandan `Ignicion` 0. En la jornada su
+   * ignición va en null, para que sus tramos salgan en movimiento o detenido y
+   * no apagados (21/12/2026).
    */
   private async imeisSinIgnicion(imeis: string[]): Promise<Set<string>> {
     if (!imeis.length) return new Set();
@@ -2004,9 +2008,14 @@ export class ReportesService {
       .createQueryBuilder('d')
       .select('CAST(d.imei AS CHAR)', 'imei')
       .where('d.imei IN (:...imeis)', { imeis })
-      .andWhere('d.idTipoDispositivo IN (:...tipos)', {
-        tipos: [EnumTipoDispositivo.TELEFONO, EnumTipoDispositivo.RELOJ],
-      })
+      .andWhere(
+        '(d.idTipoDispositivo IN (:...tipos) OR d.idModelo IN' +
+          ' (SELECT m.Id FROM CatModelos m WHERE m.Nombre IN (:...modelos)))',
+        {
+          tipos: [EnumTipoDispositivo.TELEFONO, EnumTipoDispositivo.RELOJ],
+          modelos: MODELOS_SIN_IGNICION,
+        },
+      )
       .getRawMany<{ imei: unknown }>();
     return new Set(rows.map((r) => imeiToString(r.imei)).filter((x): x is string => !!x));
   }

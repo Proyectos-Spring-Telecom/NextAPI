@@ -52,7 +52,7 @@ Sin el parámetro, las respuestas no cambian.
 - **Un ciclo de motor** va del encendido al apagado. Un hueco `sin_datos` entre dos tramos encendidos queda dentro del ciclo (`sinDatosMin`).
 - **Distancia:** solo cuenta entre coordenadas medidas, con las reglas de [calculo-km.md](./calculo-km.md) (sin WiFi/antena ni saltos imposibles; odómetro del equipo cuando cuadra).
 - **Equipos sin ignición** (`reportaIgnicion: false`): no tienen ciclos ni horas de motor. Para ellos se usan `primerMovimiento` y `ultimoMovimiento`.
-  Teléfonos y relojes siempre cuentan como equipos sin ignición, aunque la app de teléfonos mande `Ignicion` 0 en cada posición. Antes del 21/12/2026 salían apagados todo el día aunque tuvieran km.
+  Teléfonos, relojes y rastreadores Hope ZX siempre cuentan como equipos sin ignición, aunque la app de teléfonos y el Hope ZX manden `Ignicion` 0. Antes del 21/12/2026 salían apagados todo el día aunque tuvieran km.
 - **`eventos`** trae los que no son informativos (exceso, alertas, ADAS/DSM). El encendido y el apagado van en `ciclos`.
 - **`cambiosEstado`** compara cada posición con el estado con que amaneció la unidad.
 
