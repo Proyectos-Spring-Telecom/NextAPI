@@ -34,8 +34,9 @@ export class Operadores {
   })
   idUsuario: number;
 
-  @Column('date', { name: 'FechaNacimiento' })
-  fechaNacimiento: Date;
+  /** Fecha de calendario `YYYY-MM-DD`, sin zona horaria (`utc`: la conexión la lee como medianoche UTC). */
+  @Column({ type: 'date', name: 'FechaNacimiento', utc: true })
+  fechaNacimiento: string;
 
   @Column('varchar', {
     name: 'CURP',

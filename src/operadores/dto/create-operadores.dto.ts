@@ -1,13 +1,14 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsDateString,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   MinLength,
-  Matches,
 } from 'class-validator';
 
 export class CreateOperadoresDto {
@@ -26,6 +27,8 @@ export class CreateOperadoresDto {
   })
   @IsString()
   @IsNotEmpty()
+  @Matches(/^\d{4}-\d{2}-\d{2}/, { message: 'fechaNacimiento debe ser YYYY-MM-DD' })
+  @IsDateString({ strict: true }, { message: 'fechaNacimiento no es una fecha válida' })
   fechaNacimiento: string;
 
   @ApiProperty({
@@ -152,6 +155,8 @@ export class CreateOperadoresDto {
   })
   @IsString()
   @IsNotEmpty()
+  @Matches(/^\d{4}-\d{2}-\d{2}/, { message: 'fechaExpedicion debe ser YYYY-MM-DD' })
+  @IsDateString({ strict: true }, { message: 'fechaExpedicion no es una fecha válida' })
   fechaExpedicion: string;
 
   @ApiProperty({
@@ -159,6 +164,8 @@ export class CreateOperadoresDto {
   })
   @IsString()
   @IsNotEmpty()
+  @Matches(/^\d{4}-\d{2}-\d{2}/, { message: 'fechaVencimiento debe ser YYYY-MM-DD' })
+  @IsDateString({ strict: true }, { message: 'fechaVencimiento no es una fecha válida' })
   fechaVencimiento: string;
 
   @ApiProperty({

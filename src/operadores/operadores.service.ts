@@ -122,7 +122,7 @@ export class OperadoresService {
       const entity = this.repository.create({
         idCliente,
         idUsuario: dto.idUsuario,
-        fechaNacimiento: new Date(dto.fechaNacimiento),
+        fechaNacimiento: dto.fechaNacimiento.slice(0, 10),
         curp: dto.curp,
         nss: dto.nss,
         contactoEmergenciaNombre: dto.contactoEmergenciaNombre,
@@ -141,8 +141,8 @@ export class OperadoresService {
         idOperador: saved.id,
         numeroLicencia: dto.numeroLicencia,
         licencia: docs.licencia,
-        fechaExpedicion: new Date(dto.fechaExpedicion),
-        fechaVencimiento: new Date(dto.fechaVencimiento),
+        fechaExpedicion: dto.fechaExpedicion.slice(0, 10),
+        fechaVencimiento: dto.fechaVencimiento.slice(0, 10),
         idTipoLicencia: dto.idTipoLicencia,
         idCategoriaLicencia: dto.idCategoriaLicencia,
         estatus: 1,
@@ -455,7 +455,7 @@ export class OperadoresService {
       const updateData: Partial<Operadores> = {};
       if (dto.idUsuario !== undefined) updateData.idUsuario = dto.idUsuario;
       if (dto.fechaNacimiento !== undefined)
-        updateData.fechaNacimiento = new Date(dto.fechaNacimiento);
+        updateData.fechaNacimiento = dto.fechaNacimiento.slice(0, 10);
       if (dto.curp !== undefined) updateData.curp = dto.curp;
       if (dto.nss !== undefined) updateData.nss = dto.nss;
       if (dto.contactoEmergenciaNombre !== undefined)
@@ -723,8 +723,8 @@ export class OperadoresService {
           numeroLicencia: dto.numeroLicencia,
           idTipoLicencia: dto.idTipoLicencia,
           idCategoriaLicencia: dto.idCategoriaLicencia,
-          fechaExpedicion: new Date(dto.fechaExpedicion),
-          fechaVencimiento: new Date(dto.fechaVencimiento),
+          fechaExpedicion: dto.fechaExpedicion.slice(0, 10),
+          fechaVencimiento: dto.fechaVencimiento.slice(0, 10),
           licencia: urlLicencia,
           estatus: 1,
         }),
@@ -825,9 +825,9 @@ export class OperadoresService {
       if (dto.idCategoriaLicencia !== undefined)
         updateData.idCategoriaLicencia = dto.idCategoriaLicencia;
       if (dto.fechaExpedicion !== undefined)
-        updateData.fechaExpedicion = new Date(dto.fechaExpedicion);
+        updateData.fechaExpedicion = dto.fechaExpedicion.slice(0, 10);
       if (dto.fechaVencimiento !== undefined)
-        updateData.fechaVencimiento = new Date(dto.fechaVencimiento);
+        updateData.fechaVencimiento = dto.fechaVencimiento.slice(0, 10);
       if (dto.estatus !== undefined) updateData.estatus = dto.estatus;
 
       if (fileLicencia) {

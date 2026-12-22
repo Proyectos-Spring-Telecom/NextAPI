@@ -45,11 +45,13 @@ export class Licencias {
   })
   idCategoriaLicencia: number;
 
-  @Column('date', { name: 'FechaExpedicion' })
-  fechaExpedicion: Date;
+  /** Fecha de calendario `YYYY-MM-DD`, sin zona horaria (`utc`: la conexión la lee como medianoche UTC). */
+  @Column({ type: 'date', name: 'FechaExpedicion', utc: true })
+  fechaExpedicion: string;
 
-  @Column('date', { name: 'FechaVencimiento' })
-  fechaVencimiento: Date;
+  /** Fecha de calendario `YYYY-MM-DD`, sin zona horaria (`utc`: la conexión la lee como medianoche UTC). */
+  @Column({ type: 'date', name: 'FechaVencimiento', utc: true })
+  fechaVencimiento: string;
 
   @Column('varchar', {
     name: 'Licencia',
