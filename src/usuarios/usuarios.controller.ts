@@ -67,7 +67,7 @@ export class UsuariosController {
       'Registra un nuevo usuario con `multipart/form-data` y asigna **UsuariosPermisos** desde `permisosIds` (obligatorio, puede ser `[]`).',
       'Opcionalmente asigna **AsignacionSoluciones** desde `solucionesIds` (omitir = sin relaciones).',
       '',
-      'Solo crean usuarios los roles **SA (1)**, **Dev (2)**, **Admin (3)**, **Jefe de monitoreo (4)**, **Monitoreo (5)** y **Cliente (6)**; el resto recibe 403. Nadie da un rol de mayor jerarquía que el suyo (Monitoreo da 5–9).',
+      'Solo crean usuarios los roles **SA (1)**, **Dev (2)**, **Admin (3)**, **Jefe de monitoreo (4)**, **Monitoreo (5)** y **Cliente (6)**; el resto recibe 403. Nadie da un rol de mayor jerarquía que el suyo (Jefe de monitoreo y Monitoreo dan 5–9).',
       'SA asigna cualquier rol; Dev y Admin solo un rol igual o menor en jerarquía (número >= al suyo: 2 → 2..9, 3 → 3..9).',
       'Si quien crea es **Cliente (6)**, el nuevo usuario recibe rol **Usuario (9)** automáticamente (`idRol` del body se ignora).',
       '`idCliente` debe estar en el alcance de quien crea (Cliente 6: su cliente o uno de sus hijos); si no, 403.',
@@ -126,7 +126,7 @@ export class UsuariosController {
       'Enviar `[]` desactiva todas las asignaciones.',
       '',
       'Validaciones: cada instalación debe existir, tener `estatus = 1` y pertenecer al mismo `idCliente` del usuario destino.',
-      'Quien asigna debe ser **SA (1)**, **Dev (2)**, **Admin (3)**, **Jefe de monitoreo (4)**, **Monitoreo (5)** o **Cliente (6)**, ver al usuario según su alcance de clientes y no asignar a un usuario de rol de mayor jerarquía. El jefe de monitoreo asigna a monitoristas (5), operadores (7) y usuarios de cliente (9).',
+      'Quien asigna debe ser **SA (1)**, **Dev (2)**, **Admin (3)**, **Jefe de monitoreo (4)**, **Monitoreo (5)** o **Cliente (6)**, ver al usuario según su alcance de clientes y no asignar a un usuario de rol de mayor jerarquía. El jefe de monitoreo asigna a los roles 5–9.',
     ].join('\n'),
   })
   @ApiBody({ type: AsignarUsuarioInstalacionesDto })
@@ -377,9 +377,10 @@ export class UsuariosController {
 
   @Patch('estatus/:id')
   @ApiOperation({
-    summary: 'Cambiar estatus del usuario',
+    summary: 'Activar o desactivar un usuario',
     description: [
-      'Alterna el estatus: si está activo (1) pasa a inactivo (0) y viceversa. No requiere body.',
+      'Body `{ "estatus": 1 | 0 }`: deja al usuario activo (1) o inactivo (0). Si ya estaba así, responde 200 sin cambiar nada.',
+      'Sin body alterna el estatus (compatibilidad).',
       'Solo **SA (1)**, **Dev (2)**, **Admin (3)**, **Jefe de monitoreo (4)**, **Monitoreo (5)** y **Cliente (6)**; el usuario debe estar en el alcance de clientes de quien cambia (si no, 404)',
       'y no tener un rol de mayor jerarquía (403). Nadie cambia su propio estatus (403).',
     ].join(' '),
@@ -410,8 +411,9 @@ export class UsuariosController {
   async changeUsuarioEstatus(
     @Param('id', ParseIntPipe) id: number,
     @Request() req,
+    @Body() body?: { estatus?: unknown },
   ): Promise<ApiCrudResponse> {
-    return await this.usuariosService.updateUsuarioEstatus(id, this.actor(req));
+    return await this.usuariosService.updateUsuarioEstatus(id, this.actor(req), body?.estatus);
   }
 
   @Patch('correo/:id')

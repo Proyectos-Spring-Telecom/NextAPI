@@ -53,6 +53,7 @@ import {
   assertSubconjunto,
   ROLES_PERMISOS_ACOTADOS,
   difiereConjunto,
+  resolveEstatusUsuario,
   resolveIdRolAsignable,
 } from './usuarios-alcance';
 import { DOS_FACTOR_INACTIVO, estadoDosFactor, puedeVerDosFactor, type EstadoDosFactor } from './usuarios-dos-factor';
@@ -636,8 +637,7 @@ ORDER BY u.Id DESC`,
     const instalacionesRepo = queryRunner.manager.getRepository(Instalaciones);
 
     try {
-      // Asignar instalaciones es administrar al usuario: mismas reglas que editarlo,
-      // salvo que el jefe de monitoreo también asigna a usuarios de cliente (9).
+      // Asignar instalaciones es administrar al usuario: mismas reglas que editarlo.
       assertPuedeAdministrarUsuarios(actor.rol);
       await this.getUsuarioByID(dto.idUsuario, actor.idCliente, actor.rol);
 
@@ -1450,7 +1450,7 @@ ORDER BY u.Id DESC`,
   // ========================================
   // 🔹 ACTUALIZAR ESTATUS DEL USUARIO
   // ========================================
-  async updateUsuarioEstatus(id: number, actor: UsuarioAlcance): Promise<ApiCrudResponse> {
+  async updateUsuarioEstatus(id: number, actor: UsuarioAlcance, estatusPedido?: unknown): Promise<ApiCrudResponse> {
     const idUser = Number(actor.userId);
     try {
       assertPuedeAdministrarUsuarios(actor.rol);
@@ -1466,7 +1466,16 @@ ORDER BY u.Id DESC`,
       await this.tenantFilter.assertClienteVisible(actor, Number(usuario.idCliente), 'Usuario');
       assertJerarquiaUsuarioDestino(actor.rol, Number(usuario.idRol));
       const estatusAnterior = Number(usuario.estatus) === 1 ? 1 : 0;
-      const estatus = estatusAnterior === 1 ? 0 : 1;
+      const estatus = resolveEstatusUsuario(estatusAnterior, estatusPedido);
+      if (estatus === estatusAnterior) {
+        // Ya estaba así (p. ej. una lista sin actualizar): no se cambia nada.
+        return {
+          status: 'success',
+          message: `El usuario ya estaba ${estatus === 1 ? 'activo' : 'inactivo'}.`,
+          estatus: { estatus },
+          data: { id, nombre: `${usuario.nombre} ${usuario.apellidoPaterno ?? ''}`.trim() },
+        };
+      }
 
       await this.usuarioRepository.update(id, { estatus });
       if (estatus === 0) {

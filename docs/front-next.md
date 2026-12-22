@@ -401,8 +401,10 @@ NextAPI cerró accesos que no revisaban el cliente del usuario ([diagnostico-mod
 - **Cliente padre (`idPadre`)**: solo los roles 1–3 lo cambian (403 a los demás) y no puede crear un ciclo. Si el formulario manda el mismo `idPadre` que ya tiene, no pasa nada.
 - **Estatus "asignado" (2)** de dispositivo, SIM o producto ya no se pone a mano (400): lo pone la instalación. Quitar el 2 del selector de estatus.
 - **Usuarios** (30/10):
-  - administran usuarios (crear, editar a otros, estatus, asignar instalaciones) los roles 1, 2, 3, **4 (solo monitoristas 5 y operadores 7)** y 6 (solo usuarios 9 de su árbol); los demás reciben 403: ocultar esas acciones;
-  - **(03/11) el jefe de monitoreo (4) también asigna y quita instalaciones a usuarios de cliente (9)** (`POST /usuarios/asignacion/instalaciones`); a esos usuarios no los crea ni los edita: mostrarle solo la asignación de instalaciones;
+  - administran usuarios (crear, editar a otros, estatus, asignar instalaciones) los roles 1, 2, 3, **4 (roles 5 a 9, desde el 22/12)** y 6 (solo usuarios 9 de su árbol); los demás reciben 403: ocultar esas acciones;
+  - **(22/12) el jefe de monitoreo (4) administra los mismos roles que el monitorista, 5 a 9**, incluidas las cuentas de cliente (6 y 9): crear, editar, estatus y asignar instalaciones; a un rol 1–4 → 403;
+  - **(22/12) `PATCH /usuarios/estatus/:id` respeta `{ "estatus": 1 | 0 }`**; si ya estaba así responde 200 sin cambiar nada. Sin body alterna, como antes;
+  - **(22/12) `GET /dispositivos/localizar/:identificador`** (IMEI o número de serie completo) dice dónde está un equipo que no sale en el selector: `estatusNombre`, `disponible`, `instalacion` y `detalle` (texto listo para mostrar);
   - **un 403 no es sesión vencida:** solo el 401 intenta renovar el token y, si falla, cierra la sesión; el 403 se muestra como aviso con el `message` del API y el usuario sigue en la pantalla;
   - **(10/11) el monitorista (5) también administra usuarios de rol 5 a 9 de su alcance** (crear, editar, estatus, asignar instalaciones); a un rol 1–4 → 403;
   - nadie asigna un rol más alto que el suyo;

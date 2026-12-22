@@ -8,7 +8,7 @@ import { EnumRoles } from 'src/common/estatus.enum';
 
 /**
  * Roles que crean usuarios, editan a otros, cambian su estatus y les asignan
- * instalaciones: SA, Dev, Admin, Jefe de monitoreo (solo a sus operadores),
+ * instalaciones: SA, Dev, Admin, Jefe de monitoreo (roles 5–9, decisión del 22/12/2026),
  * Monitoreo (roles 5–9, decisión del 10/11/2026) y Cliente (solo usuarios de su árbol).
  */
 export const ROLES_ADMIN_USUARIOS: readonly number[] = [
@@ -20,8 +20,18 @@ export const ROLES_ADMIN_USUARIOS: readonly number[] = [
   EnumRoles.CLIENTE,
 ];
 
-/** El jefe de monitoreo administra a los monitoristas (5) y operadores (7) (decisión del 30/10/2026). */
-const ROLES_DEL_JEFE_MONITOREO: readonly number[] = [EnumRoles.MONITOREO, EnumRoles.OPERADOR];
+/**
+ * El jefe de monitoreo administra los mismos roles que el monitorista, 5–9
+ * (decisión del 22/12/2026: antes solo 5 y 7, y no podía atender cuentas de cliente).
+ * A otro jefe (4) no.
+ */
+const ROLES_DEL_JEFE_MONITOREO: readonly number[] = [
+  EnumRoles.MONITOREO,
+  EnumRoles.CLIENTE,
+  EnumRoles.OPERADOR,
+  EnumRoles.TECNICO,
+  EnumRoles.USUARIO,
+];
 
 /**
  * Roles que solo pueden dar permisos y soluciones que ellos mismos tienen
@@ -46,20 +56,15 @@ export function assertPuedeAdministrarUsuarios(rolActor: number): void {
  */
 export function assertJerarquiaUsuarioDestino(rolActor: number, rolDestino: number): void {
   if (Number(rolActor) === EnumRoles.JEFE_MONITOREO && !ROLES_DEL_JEFE_MONITOREO.includes(Number(rolDestino))) {
-    throw new ForbiddenException('El jefe de monitoreo solo administra monitoristas y operadores');
+    throw new ForbiddenException('El jefe de monitoreo solo administra monitoristas, clientes, operadores, técnicos y usuarios');
   }
   if (Number(rolDestino) < Number(rolActor)) {
     throw new ForbiddenException('No puedes administrar un usuario con un rol de mayor jerarquía que el tuyo');
   }
 }
 
-/**
- * Asignar instalaciones (UsuariosInstalaciones): las reglas de administrar al
- * usuario, salvo que el jefe de monitoreo también asigna a los usuarios de
- * cliente (9) (decisión del 03/11/2026). No los crea ni los edita.
- */
+/** Asignar instalaciones (UsuariosInstalaciones): las reglas de administrar al usuario. */
 export function assertPuedeAsignarInstalaciones(rolActor: number, rolDestino: number): void {
-  if (Number(rolActor) === EnumRoles.JEFE_MONITOREO && Number(rolDestino) === EnumRoles.USUARIO) return;
   assertJerarquiaUsuarioDestino(rolActor, rolDestino);
 }
 
@@ -87,12 +92,25 @@ export function resolveIdRolAsignable(
     throw new BadRequestException('idRol inválido.');
   }
   if (actor === EnumRoles.JEFE_MONITOREO && !ROLES_DEL_JEFE_MONITOREO.includes(idRol)) {
-    throw new ForbiddenException('El jefe de monitoreo solo da de alta monitoristas (5) y operadores (7)');
+    throw new ForbiddenException('El jefe de monitoreo solo asigna los roles Monitoreo (5), Cliente (6), Operador (7), Técnico (8) y Usuario (9)');
   }
   if (idRol < actor) {
     throw new ForbiddenException('No puedes asignar un rol de mayor jerarquía que el tuyo');
   }
   return idRol;
+}
+
+/**
+ * `estatus` del body de PATCH /usuarios/estatus/:id: el estado que se quiere (1 activo,
+ * 0 inactivo). Sin él se conserva el comportamiento anterior (alternar).
+ */
+export function resolveEstatusUsuario(estatusActual: number, pedido: unknown): 0 | 1 {
+  if (pedido === undefined || pedido === null || pedido === '') {
+    return Number(estatusActual) === 1 ? 0 : 1;
+  }
+  if (pedido === true || pedido === 1 || pedido === '1') return 1;
+  if (pedido === false || pedido === 0 || pedido === '0') return 0;
+  throw new BadRequestException('estatus debe ser 1 (activo) o 0 (inactivo)');
 }
 
 /** Lo que un usuario intenta cambiar de sí mismo en PATCH /usuarios/:id. */

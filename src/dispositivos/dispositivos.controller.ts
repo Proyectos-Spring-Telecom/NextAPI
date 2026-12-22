@@ -159,6 +159,30 @@ export class DispositivosController {
     );
   }
 
+  @Get('localizar/:identificador')
+  @Roles(
+    EnumRoles.SA,
+    EnumRoles.DEV,
+    EnumRoles.ADMIN,
+    EnumRoles.JEFE_MONITOREO,
+    EnumRoles.MONITOREO,
+    EnumRoles.CLIENTE,
+    EnumRoles.TECNICO,
+  )
+  @ApiOperation({
+    summary: 'Dónde está un equipo (por IMEI o número de serie)',
+    description:
+      'Coincidencia exacta. Para explicar por qué un equipo no sale en `GET /dispositivos/list` (que solo trae disponibles). ' +
+      'Además de los datos del dispositivo: `estatusNombre`, `disponible`, `instalacion` (la activa, con unidad y SIM; `null` si no tiene) ' +
+      'y `detalle`, un texto listo para mostrar con el paso que falta. Roles 1–6 y 8; el cliente solo ve los equipos de su alcance (404 si no).',
+  })
+  @ApiParam({ name: 'identificador', description: 'IMEI o número de serie completo' })
+  @ApiResponse({ status: 200, description: 'Equipo encontrado' })
+  @ApiResponse({ status: 404, description: 'No existe o está fuera de tu alcance' })
+  async localizar(@Param('identificador') identificador: string, @Request() req) {
+    return this.dispositivosService.localizar(identificador, req.user);
+  }
+
   @Get(':id')
   @ApiOperation({
     summary: 'Obtener dispositivo por ID',

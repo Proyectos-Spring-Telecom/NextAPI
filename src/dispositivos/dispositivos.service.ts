@@ -34,7 +34,8 @@ import {
   EstatusEnum,
 } from 'src/common/estatus.enum';
 import { MotorActivosService, registrarMovimiento, sinEstatus, sinEstatusNiCliente } from 'src/motor-activos/motor-activos.service';
-import { EstatusRecurso } from 'src/motor-activos/estatus-recurso';
+import { EstatusRecurso, NOMBRE_ESTATUS_RECURSO } from 'src/motor-activos/estatus-recurso';
+import { detalleUbicacionEquipo } from './localizar-equipo.util';
 import {
   crearDispositivoBase,
   obtenerTipoPanelAlarma,
@@ -326,6 +327,65 @@ export class DispositivosService {
       if (error instanceof HttpException) throw error;
       throw new BadRequestException((error as Error)?.message);
     }
+  }
+
+  /**
+   * Dónde está un equipo, por IMEI o número de serie exactos: para explicar por qué no
+   * aparece en el selector de instalación. Fuera del alcance → 404, como si no existiera.
+   */
+  async localizar(identificador: string, alcance: UsuarioAlcance) {
+    const texto = identificador.trim();
+    const esImei = /^\d{1,20}$/.test(texto);
+    const encontrados = await this.repository.find({
+      where: [{ numeroSerie: texto }, ...(esImei ? [{ imei: texto }] : [])],
+      relations: [...RELACIONES_DISPOSITIVO_BASE],
+      order: { id: 'ASC' },
+      take: 2,
+    });
+    const scope = await this.tenantFilter.idsClientePermitidos(alcance.rol, alcance.idCliente);
+    const equipo = encontrados.find((d) => this.tenantFilter.clienteVisibleEnScope(scope, d.idCliente));
+    if (!equipo) {
+      throw new NotFoundException('No hay un equipo con ese IMEI o número de serie en tu alcance.');
+    }
+
+    const [inst] = await this.repository.manager.query(
+      `SELECT i.Id AS id, i.Clase AS clase, i.IdProducto AS idProducto, COALESCE(v.Placa, p.Nombre) AS unidad,
+              s.Id AS idSim, s.NumeroTelefono AS telefonoSim, s.IMEI AS iccid
+         FROM Instalaciones i
+         LEFT JOIN Vehiculos v ON v.IdProducto = i.IdProducto
+         LEFT JOIN Personas p ON p.IdProducto = i.IdProducto
+         LEFT JOIN Sims s ON s.Id = i.IdSim
+        WHERE i.IdDispositivo = ? AND i.Estatus = 1
+        LIMIT 1`,
+      [Number(equipo.id)],
+    );
+    const plano = mapDispositivoPlano(equipo);
+    const estatus = Number(plano.estatus ?? EstatusRecurso.INACTIVO);
+    const idInstalacion = inst ? Number(inst.id) : null;
+    return {
+      data: {
+        ...plano,
+        estatusNombre: NOMBRE_ESTATUS_RECURSO[estatus as EstatusRecurso] ?? null,
+        disponible: estatus === (EstatusRecurso.DISPONIBLE as number),
+        instalacion: inst
+          ? {
+              id: idInstalacion,
+              clase: inst.clase,
+              idProducto: Number(inst.idProducto),
+              unidad: inst.unidad ?? null,
+              idSim: inst.idSim != null ? Number(inst.idSim) : null,
+              telefonoSim: inst.telefonoSim ?? null,
+              iccid: inst.iccid ?? null,
+            }
+          : null,
+        detalle: detalleUbicacionEquipo({
+          estatus,
+          cliente: plano.nombreCliente ?? null,
+          idInstalacion,
+          unidad: inst?.unidad ?? null,
+        }),
+      },
+    };
   }
 
   /** IMEI y número de serie amarran posiciones e historial: no se cambian si el equipo ya tuvo instalaciones. */

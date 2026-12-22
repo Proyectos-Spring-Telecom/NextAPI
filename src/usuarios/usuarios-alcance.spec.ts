@@ -6,6 +6,7 @@ import {
   assertPuedeAdministrarUsuarios,
   assertSubconjunto,
   difiereConjunto,
+  resolveEstatusUsuario,
   resolveIdRolAsignable,
 } from './usuarios-alcance';
 
@@ -93,21 +94,31 @@ describe('usuarios-alcance (C1, escalada de rol)', () => {
 });
 
 describe('decisiones del 30/10/2026', () => {
-  it('el jefe de monitoreo (4) administra y da de alta solo monitoristas (5) y operadores (7)', () => {
-    expect(resolveIdRolAsignable(4, 7, true)).toBe(7);
-    expect(resolveIdRolAsignable(4, 5, true)).toBe(5);
-    expect(() => resolveIdRolAsignable(4, 6, true)).toThrow(ForbiddenException);
-    expect(() => resolveIdRolAsignable(4, 3, true)).toThrow(ForbiddenException);
-    expect(() => assertJerarquiaUsuarioDestino(4, 7)).not.toThrow();
-    expect(() => assertJerarquiaUsuarioDestino(4, 9)).toThrow(ForbiddenException);
+  it('decisión del 22/12/2026: el jefe de monitoreo (4) administra roles 5–9, no a otro jefe ni a administración', () => {
     expect(() => assertPuedeAdministrarUsuarios(4)).not.toThrow();
+    for (const destino of [5, 6, 7, 8, 9]) {
+      expect(resolveIdRolAsignable(4, destino, true)).toBe(destino);
+      expect(() => assertJerarquiaUsuarioDestino(4, destino)).not.toThrow();
+      expect(() => assertPuedeAsignarInstalaciones(4, destino)).not.toThrow();
+    }
+    for (const destino of [1, 2, 3, 4]) {
+      expect(() => resolveIdRolAsignable(4, destino, true)).toThrow(ForbiddenException);
+      expect(() => assertJerarquiaUsuarioDestino(4, destino)).toThrow(ForbiddenException);
+      expect(() => assertPuedeAsignarInstalaciones(4, destino)).toThrow(ForbiddenException);
+    }
   });
 
-  it('el jefe de monitoreo (4) asigna instalaciones también a usuarios de cliente (9), no a otros roles', () => {
-    expect(() => assertPuedeAsignarInstalaciones(4, 9)).not.toThrow();
-    expect(() => assertPuedeAsignarInstalaciones(4, 7)).not.toThrow();
-    expect(() => assertPuedeAsignarInstalaciones(4, 6)).toThrow(ForbiddenException);
-    expect(() => assertPuedeAsignarInstalaciones(4, 3)).toThrow(ForbiddenException);
+  it('el estatus pedido se respeta; sin él, alterna', () => {
+    expect(resolveEstatusUsuario(1, 0)).toBe(0);
+    expect(resolveEstatusUsuario(0, 0)).toBe(0);
+    expect(resolveEstatusUsuario(1, '1')).toBe(1);
+    expect(resolveEstatusUsuario(0, true)).toBe(1);
+    expect(resolveEstatusUsuario(1, undefined)).toBe(0);
+    expect(resolveEstatusUsuario(0, undefined)).toBe(1);
+    expect(() => resolveEstatusUsuario(1, 5)).toThrow(BadRequestException);
+  });
+
+  it('el cliente (6) asigna instalaciones a sus usuarios (9), no a monitoreo', () => {
     expect(() => assertPuedeAsignarInstalaciones(6, 9)).not.toThrow();
     expect(() => assertPuedeAsignarInstalaciones(6, 5)).toThrow(ForbiddenException);
   });
