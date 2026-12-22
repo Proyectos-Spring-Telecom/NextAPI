@@ -438,7 +438,7 @@ No hay plantilla en el repositorio (`.env.example` está en `.gitignore`): usar 
 
 ### Deuda técnica conocida
 
-- La query cruda de `permisosAgrupados` interpola `idUsuario` y fija el esquema `Next.`.
+- La query cruda de `permisosAgrupados` fija el esquema `Next.`.
 - `UsuarioPanelAlarma` sigue registrada en `usuarios.module.ts` sin uso; la tabla no existe en la BD.
 - `kind: 'photo'` sigue en tipos/mappers JT808 aunque ya no hay cola de media.
 - `Bitacora.Query` es `json` en la entidad y `varchar(1000)` en el DDL.

@@ -228,6 +228,8 @@ Permisos del usuario del token, agrupados por módulo, más sus soluciones asign
 }
 ```
 
+Solo trae permisos **vigentes** (22/12/2026): sin los retirados al usuario ni los de permisos o módulos inactivos. La consume el formulario de usuario del front como catálogo; el menú y las rutas usan `GET /login/me`.
+
 Ya **no** incluye `UsuarioPanelAlarma` (tabla inexistente) ni `UsuariosInstalaciones`.
 
 ### 10.2 Operadores y licencias (multipart)

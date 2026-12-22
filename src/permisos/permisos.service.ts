@@ -262,6 +262,7 @@ export class PermisosService {
     }
   }
 
+  /** Permisos vigentes del usuario por módulo: sin los retirados ni los de permisos o módulos inactivos. */
   async obtenerPermisosAgrupados(idUsuario): Promise<any> {
     try {
       const idUsuarioNum = Number(idUsuario);
@@ -281,10 +282,13 @@ export class PermisosService {
             INNER JOIN 
              Next.Modulos ON Permisos.IdModulo = Modulos.Id
             WHERE 
-              UsuariosPermisos.IdUsuario = '${idUsuario}'`;
+              UsuariosPermisos.IdUsuario = ?
+              AND UsuariosPermisos.Estatus = 1
+              AND Permisos.Estatus = 1
+              AND Modulos.Estatus = 1`;
 
       const [results, asignacionSolucionesRaw] = await Promise.all([
-        this.permisoRepository.query(query),
+        this.permisoRepository.query(query, [idUsuarioNum]),
         this.asignacionSolucionesRepository.find({
           where: { idUsuario: idUsuarioNum },
           relations: ['idSolucion2'],
