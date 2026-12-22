@@ -396,6 +396,8 @@ export type ReporteFotosResult = {
   fechaFinal: string;
   total: number;
   fotos: FotoReporteItem[];
+  /** Para pedir las siguientes sin repetir aunque entren fotos nuevas; null si no hay más. */
+  cursorSiguiente: string | null;
 };
 
 export type DistanciaRecorridoItem = {
@@ -2128,8 +2130,25 @@ export class ReportesService {
         );
       }
 
+      // Con `cursor`: las anteriores a la última vista (no se repiten aunque
+      // entren fotos nuevas entre páginas, 21/12/2026); sin él, por `page`.
+      let cursor: { fechaHora: string; idPosicion: number } | null = null;
+      if (dto.cursor) {
+        try {
+          cursor = decodificarCursorRecorrido(dto.cursor);
+        } catch (e) {
+          throw new BadRequestException((e as Error).message);
+        }
+      }
       const vacio = {
-        data: { idCliente, fechaInicio, fechaFinal, total: 0, fotos: [] },
+        data: {
+          idCliente,
+          fechaInicio,
+          fechaFinal,
+          total: 0,
+          fotos: [],
+          cursorSiguiente: null,
+        },
         paginated: { total: 0, page, limit, totalPages: 0 },
       };
       const idsFiltro = await this.limitarPorAsignacion(
@@ -2168,12 +2187,35 @@ export class ReportesService {
            LEFT JOIN Posiciones p2 ON p2.IdFoto2 = f.Id
            LEFT JOIN Posiciones p3 ON p3.IdFoto3 = f.Id
            LEFT JOIN Posiciones p0 ON p0.IdFoto = f.Id
-          WHERE f.Ruta IS NOT NULL AND ${enTramos.sql}
+          WHERE f.Ruta IS NOT NULL AND ${enTramos.sql}${
+            cursor ? ' AND (f.FechaHora < ? OR (f.FechaHora = ? AND f.Id < ?))' : ''
+          }
           GROUP BY f.Id, f.Imei, f.FechaHora, f.Ruta
           ORDER BY f.FechaHora DESC, f.Id DESC
           LIMIT ? OFFSET ?`,
-        [...enTramos.params, limit, (page - 1) * limit],
+        [
+          ...enTramos.params,
+          ...(cursor
+            ? [
+                cursor.fechaHora.replace('T', ' '),
+                cursor.fechaHora.replace('T', ' '),
+                cursor.idPosicion,
+              ]
+            : []),
+          limit + 1,
+          cursor ? 0 : (page - 1) * limit,
+        ],
       )) as Array<Record<string, unknown>>;
+      const hayMas = rows.length > limit;
+      if (hayMas) rows.pop();
+      const ultimaFila = rows[rows.length - 1];
+      const fechaUltima = ultimaFila
+        ? formatFechaPosicion(ultimaFila.fechaHora as string | Date | null | undefined)
+        : null;
+      const cursorSiguiente =
+        hayMas && fechaUltima
+          ? codificarCursorRecorrido(fechaUltima, Number(ultimaFila.idFoto))
+          : null;
 
       const fotos: FotoReporteItem[] = [];
       for (const row of rows) {
@@ -2204,7 +2246,7 @@ export class ReportesService {
         });
       }
       return {
-        data: { idCliente, fechaInicio, fechaFinal, total, fotos },
+        data: { idCliente, fechaInicio, fechaFinal, total, fotos, cursorSiguiente },
         paginated: { total, page, limit, totalPages: Math.ceil(total / limit) },
       };
     } catch (error) {

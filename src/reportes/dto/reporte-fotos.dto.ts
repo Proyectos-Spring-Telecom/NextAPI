@@ -1,4 +1,5 @@
-import { PickType } from '@nestjs/swagger';
+import { ApiPropertyOptional, PickType } from '@nestjs/swagger';
+import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { DistanciaDto } from './distancia.dto';
 
 /**
@@ -14,4 +15,14 @@ export class ReporteFotosDto extends PickType(DistanciaDto, [
   'fechaFinal',
   'page',
   'limit',
-] as const) {}
+] as const) {
+  @ApiPropertyOptional({
+    description:
+      'Cursor opaco de la página siguiente (`data.cursorSiguiente`), con el mismo body. Trae las fotos ' +
+      'anteriores a la última vista: no se repiten aunque entren fotos nuevas. Con él se ignora `page`.',
+  })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  cursor?: string;
+}
