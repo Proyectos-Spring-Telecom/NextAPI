@@ -228,6 +228,8 @@ export type VelocidadItem = {
   numeroSerie: string | null;
   imagen: string | null;
   idProducto: number | null;
+  /** CatTipoProducto: 1 vehículo, 2 activo, 3 inmueble, 4 persona. */
+  idTipoProducto: number | null;
 };
 
 /** Sin `page`/`limit`, Velocidad responde completo solo hasta este número de filas. */
@@ -625,6 +627,7 @@ type InstalacionCandidataVehiculo = {
   imei: string;
   numeroSerie: string | null;
   idProducto: number | null;
+  idTipoProducto: number | null;
   nombreProducto: string | null;
   placas: string | null;
   economico: string | null;
@@ -1114,20 +1117,19 @@ export class ReportesService {
         throw new BadRequestException('velocidad debe ser un número >= 0');
       }
 
+      // Sin `tiposProducto`, solo vehículos (como antes del 21/12/2026).
+      const tiposProducto = dto.tiposProducto?.length
+        ? [...new Set(dto.tiposProducto)].sort((a, b) => a - b)
+        : [EnumTipoProducto.VEHICULO];
       const idsFiltro = await this.limitarPorAsignacion(
         { userId: idUsuario, idCliente: idClienteToken, rol },
-        await this.resolverIdsInstalacionPorFiltro(
-          alcance,
-          dto.filtro,
-          dto.valores,
-          true,
-        ),
+        await this.resolverIdsInstalacionPorFiltro(alcance, dto.filtro, dto.valores),
       );
 
       const candidatos =
         idsFiltro !== null && idsFiltro.length === 0
           ? []
-          : await this.cargarInstalacionesVehiculo(alcance, idsFiltro);
+          : await this.cargarInstalacionesVehiculo(alcance, idsFiltro, tiposProducto);
 
       if (!candidatos.length) {
         return {
@@ -1165,6 +1167,7 @@ export class ReportesService {
               fechaInicio: dto.fechaInicio,
               fechaFinal: dto.fechaFinal,
               velocidad: velocidadMin,
+              tiposProducto,
             })
           : null,
       });
@@ -4093,9 +4096,15 @@ export class ReportesService {
   }
 
   /** Solo instalaciones de productos vehículo (con fila en `Vehiculos`). */
+  /**
+   * Instalaciones de Velocidad: vehículos y, si se piden en `tiposProducto`,
+   * activos, inmuebles y personas (teléfonos, relojes). Sin vehículo, placa,
+   * económico, modelo e imagen van en null y la descripción es el producto.
+   */
   private async cargarInstalacionesVehiculo(
     clientes: number | AlcanceReporte,
     idsFiltro: number[] | null,
+    tiposProducto: number[] = [EnumTipoProducto.VEHICULO],
   ): Promise<InstalacionCandidataVehiculo[]> {
     const qb = this.instalacionesRepo
       .createQueryBuilder('i')
@@ -4107,7 +4116,7 @@ export class ReportesService {
         'prod',
         'prod.id = i.idProducto AND prod.idCliente = i.idCliente',
       )
-      .innerJoin(
+      .leftJoin(
         Vehiculos,
         'v',
         'v.idProducto = i.idProducto AND v.idCliente = i.idCliente',
@@ -4119,6 +4128,7 @@ export class ReportesService {
         'CAST(d.imei AS CHAR) AS imei',
         'd.numeroSerie AS numeroSerie',
         'prod.id AS idProducto',
+        'prod.idTipoProducto AS idTipoProducto',
         'prod.nombre AS nombreProducto',
         'v.placa AS placas',
         'v.numeroEconomico AS economico',
@@ -4131,9 +4141,7 @@ export class ReportesService {
       .andWhere('(d.id IS NULL OR d.idTipoDispositivo <> :panel)', {
         panel: EnumTipoDispositivo.PANEL_ALARMA,
       })
-      .andWhere('prod.idTipoProducto = :tipoVehiculo', {
-        tipoVehiculo: EnumTipoProducto.VEHICULO,
-      });
+      .andWhere('prod.idTipoProducto IN (:...tiposProducto)', { tiposProducto });
 
     if (idsFiltro?.length) {
       qb.andWhere('i.id IN (:...ids)', { ids: idsFiltro });
@@ -4147,6 +4155,7 @@ export class ReportesService {
         imei: String(row.imei ?? '').trim(),
         numeroSerie: str(row.numeroSerie),
         idProducto: num(row.idProducto),
+        idTipoProducto: num(row.idTipoProducto),
         nombreProducto: str(row.nombreProducto),
         placas: str(row.placas),
         economico: str(row.economico),
@@ -4607,6 +4616,7 @@ export class ReportesService {
         numeroSerie: cand.numeroSerie,
         imagen: cand.imagen,
         idProducto: cand.idProducto,
+        idTipoProducto: cand.idTipoProducto,
       });
     }
     return { total, posiciones };

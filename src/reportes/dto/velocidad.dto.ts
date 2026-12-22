@@ -47,9 +47,9 @@ export class VelocidadDto {
 
   @ApiPropertyOptional({
     description:
-      'Cómo interpretar `valores` para resolver instalaciones de **vehículos**. ' +
+      'Cómo interpretar `valores` para resolver instalaciones. ' +
       '`imei` / `numeroSerie` → `Dispositivos`; `placa` / `economico` → `Vehiculos`. ' +
-      'Si se omite → todas las instalaciones activas de productos vehículo del cliente.',
+      'Si se omite → todas las instalaciones activas del cliente de los tipos de `tiposProducto`.',
     enum: FILTROS_PASO_POR_POI,
     example: 'placa',
   })
@@ -96,6 +96,23 @@ export class VelocidadDto {
     message: 'fechaFinal debe ser YYYY-MM-DD, YYYY-MM-DD HH:mm:ss o ISO 8601',
   })
   fechaFinal!: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Tipos de producto a incluir (CatTipoProducto): 1 vehículo, 2 activo, 3 inmueble, 4 persona ' +
+      '(teléfonos, relojes). Sin él, solo vehículos. Cada fila trae `idTipoProducto`; las que no son ' +
+      'vehículo llevan `placas`, `economico`, `modelo` e `imagen` en null. El exceso es `estado` 7, ' +
+      'que solo marcan los equipos con umbral propio (AVL, Trackcam).',
+    type: [Number],
+    example: [1, 2, 4],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @Type(() => Number)
+  @IsInt({ each: true })
+  @IsIn([1, 2, 3, 4], { each: true, message: 'tiposProducto admite 1, 2, 3 y 4' })
+  tiposProducto?: number[];
 
   @ApiPropertyOptional({
     description:
