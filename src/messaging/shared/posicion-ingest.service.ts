@@ -360,7 +360,7 @@ export class PosicionIngestService {
   }
 
   /**
-   * Solo consulta UltimaPosicion cuando el estado nuevo es de alerta (2 u 8,
+   * Solo consulta UltimaPosicion cuando el estado nuevo es de alerta (2, 3, 8 o 10,
    * ESTADOS_ALERTA_CONSOLA). Si falla la lectura no se abre incidente y el ingest sigue.
    */
   private async iniciaAlerta(

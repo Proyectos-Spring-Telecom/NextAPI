@@ -937,7 +937,7 @@ Con lotes de 50 cada minuto, un aviso de 300 usuarios son 6 correos y tarda unos
   - 11, alerta de movimiento.
 - Esas posiciones se siguen guardando y se ven en el mapa y en el histórico con su estado.
 - El incidente de falta de energía que estaba abierto se cierra a mano como cualquier otro.
-- **El front no tiene que cambiar nada;** si tenía botones o filtros para 3, 9, 10 u 11 en Consola, ya no van a traer incidentes nuevos.
+- **El front no tiene que cambiar nada;** si tenía botones o filtros para 3, 9, 10 u 11 en Consola, ya no van a traer incidentes nuevos. La secundaria (3) volvió el 07/12/2026 y la falta de energía (10) el 30/12/2026 (§39).
 
 ## 37. Paro de motor de los Suntech desde Next (03/12/2026)
 
@@ -980,13 +980,13 @@ Respuesta a "Alertas atendidas: que dejen de contar en el header" (Lalo, 03/12).
 - Una alerta nueva abre otro incidente y vuelve a contar.
 - No hay botón nuevo en Monitoreo.
 
-### Caso B: 3, 9, 10 y 11 (no abren incidente)
+### Caso B: 9 y 11 (no abren incidente)
 
-- Botón **"Enterado"** en las filas del modal de Batería Baja, Falta De Energía, Alerta Secundaria y Alertas (movimiento). Lleva confirmación (Swal) y comentario opcional (máx. 500). Con selección múltiple, va todo en una sola llamada.
+- Botón **"Enterado"** en las filas del modal de Batería Baja y Alertas (movimiento). La secundaria (3) y la falta de energía (10) se atienden en Consola. Lleva confirmación (Swal) y comentario opcional (máx. 500). Con selección múltiple, va todo en una sola llamada.
 - `POST /monitoreo/alertas/enterado` (roles 1–5):
 
   ```json
-  { "items": [{ "idInstalacion": 1234, "estado": 10 }], "comentario": "Se llamó al cliente, unidad en taller" }
+  { "items": [{ "idInstalacion": 1234, "estado": 9 }], "comentario": "Se llamó al cliente, unidad en taller" }
   ```
 
   - Responde `data: [{ idInstalacion, estado, ok, motivo? }]`. Si la unidad ya cambió de estado, ese ítem regresa `ok: false` con el `motivo`: mostrarlo; la fila nueva sigue contando.
@@ -1005,3 +1005,11 @@ Respuesta a "Alertas atendidas: que dejen de contar en el header" (Lalo, 03/12).
 
 Qué alertas abren incidente, la Consola, los seguimientos, los webhooks, `estado`, `Posiciones`, `UltimaPosicion` y los triggers. Las tarjetas al centro y el sonido de alertas nuevas siguen igual.
 
+## 39. «Falta de energía» vuelve a Consola (30/12/2026)
+
+Decisión de Israel del 30/12/2026; cambia la del 20/11 solo para el Estado 10. Batería baja (9) y movimiento (11) siguen con «Enterado». Los paneles no cambian: su falla de corriente no abre incidente.
+
+- **Consola:** cuando la unidad entra en Estado 10 se abre un incidente («Alerta automática: Falta de energía») y sale `consola:incidente`, igual que con las demás alertas. Si ya hay uno abierto del Estado 10, la alerta entra como seguimiento.
+- **Header:** se atiende cerrando el incidente. Quitar el botón «Enterado» del modal de Falta De Energía **después** de que este cambio esté activo en NextAPI.
+- `POST /monitoreo/alertas/enterado` con `estado: 10` responde ese ítem con `ok: false` y el `motivo`; los demás ítems se procesan.
+- **Transición:** una unidad que ya estaba en 10 no abre incidente hasta que salga y vuelva a entrar. El «Enterado» que se le dio antes sigue valiendo mientras dure esa alerta.

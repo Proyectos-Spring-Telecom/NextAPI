@@ -10,11 +10,12 @@ import {
 describe('incidentes-alerta.util', () => {
   it('reconoce solo los estados de alerta de Consola', () => {
     // 07/12/2026: la secundaria (3) vuelve a abrir incidente.
-    for (const e of [2, 3, 8, '2', '3']) {
+    // 30/12/2026: la falta de energía (10) también.
+    for (const e of [2, 3, 8, 10, '2', '3', '10']) {
       expect(esEstadoAlertaConsola(e)).toBe(true);
     }
-    // Batería baja, falta de energía y movimiento siguen sin abrir incidente.
-    for (const e of [0, 1, 4, 5, 6, 7, 9, 10, 11, null, undefined, '', 'x', 2.5]) {
+    // Batería baja y movimiento siguen sin abrir incidente.
+    for (const e of [0, 1, 4, 5, 6, 7, 9, 11, null, undefined, '', 'x', 2.5]) {
       expect(esEstadoAlertaConsola(e)).toBe(false);
     }
   });
@@ -23,7 +24,10 @@ describe('incidentes-alerta.util', () => {
     expect(iniciaAlertaConsola(2, 0)).toBe(true);
     expect(iniciaAlertaConsola(8, null)).toBe(true);
     expect(iniciaAlertaConsola(8, 2)).toBe(true);
-    expect(iniciaAlertaConsola(10, 0)).toBe(false);
+    expect(iniciaAlertaConsola(9, 0)).toBe(false);
+    // Falta de energía: solo al entrar; la unidad que ya estaba en 10 no abre.
+    expect(iniciaAlertaConsola(10, 6, 4, 9)).toBe(true);
+    expect(iniciaAlertaConsola(10, 10, 4, 4)).toBe(false);
     expect(iniciaAlertaConsola(3, 1)).toBe(true);
     expect(iniciaAlertaConsola(3, 2)).toBe(true);
     expect(iniciaAlertaConsola(3, 3)).toBe(false);

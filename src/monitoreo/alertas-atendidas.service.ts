@@ -8,8 +8,10 @@ import { toIso, type MonitoreoPosicionItem } from './monitoreo.mapper';
 
 /** Caso A: alertas con incidente en Consola (se atienden al cerrar el incidente). Mismos estados que abren incidente. */
 export const ESTADOS_ATENCION_CONSOLA: ReadonlySet<number> = ESTADOS_ALERTA_CONSOLA;
-/** Caso B: alertas sin incidente (se atienden con "Enterado" por episodio). La secundaria (3) pasó a Consola el 07/12/2026. */
-export const ESTADOS_ENTERADO: ReadonlySet<number> = new Set([9, 10, 11]);
+/** Caso B: alertas sin incidente (se atienden con "Enterado" por episodio). La secundaria (3) pasó a Consola el 07/12/2026 y la falta de energía (10) el 30/12/2026. */
+export const ESTADOS_ENTERADO: ReadonlySet<number> = new Set([9, 11]);
+/** Pasaron del Enterado a Consola: el Enterado dado antes sigue valiendo mientras dure ese episodio. */
+const ESTADOS_ENTERADO_PREVIO: ReadonlySet<number> = new Set([10]);
 
 /** Lo que se agrega a cada ítem de `monitoreo/list` y del socket. */
 export type AlertaAtendida = {
@@ -74,7 +76,7 @@ export class AlertasAtendidasService {
         }
         const gps = item as ItemGps;
         if (!gps.imei || gps.estado == null) continue;
-        if (ESTADOS_ATENCION_CONSOLA.has(Number(gps.estado))) consola.push(this.gpsConsola(gps));
+        if (ESTADOS_ATENCION_CONSOLA.has(Number(gps.estado))) consola.push(this.gpsConsolaOEnteradoPrevio(gps));
         else if (ESTADOS_ENTERADO.has(Number(gps.estado))) enterado.push(gps);
       }
       // Cada parte por su lado: si falla una (p. ej. falta AlertasRevisadas), las demás siguen;
@@ -95,6 +97,12 @@ export class AlertasAtendidasService {
       this.ultimoError = msg;
     }
     return items;
+  }
+
+  private async gpsConsolaOEnteradoPrevio(item: ItemGps): Promise<void> {
+    await this.gpsConsola(item);
+    const { alertaAtendida } = item as unknown as AlertaAtendida;
+    if (!alertaAtendida && ESTADOS_ENTERADO_PREVIO.has(Number(item.estado))) await this.gpsEnterado([item]);
   }
 
   /**
@@ -212,7 +220,7 @@ export class AlertasAtendidasService {
   }
 
   /**
-   * "Enterado" de alertas sin incidente (9, 10, 11) del episodio actual.
+   * "Enterado" de alertas sin incidente (9, 11) del episodio actual.
    * Idempotente. Cada ítem se valida contra el estado actual de la unidad:
    * si ya cambió, no se marca (la alerta nueva debe contar).
    */
@@ -227,7 +235,7 @@ export class AlertasAtendidasService {
       const idInstalacion = Number(it.idInstalacion);
       const estado = Number(it.estado);
       if (!ESTADOS_ENTERADO.has(estado)) {
-        resultados.push({ idInstalacion, estado, ok: false, motivo: 'Solo 9, 10 y 11 se marcan como enterado; 2, 3 y 8 se atienden en Consola' });
+        resultados.push({ idInstalacion, estado, ok: false, motivo: 'Solo 9 y 11 se marcan como enterado; 2, 3, 8 y 10 se atienden cerrando su incidente en Consola' });
         continue;
       }
       await visible(idInstalacion);

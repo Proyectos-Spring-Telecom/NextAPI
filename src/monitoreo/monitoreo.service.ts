@@ -149,7 +149,7 @@ export class MonitoreoService {
     @Optional() private readonly atendidas?: AlertasAtendidasService,
   ) { }
 
-  /** "Enterado" de alertas 3/9/10/11 (Caso B). Cada instalación debe estar en el alcance del usuario. */
+  /** "Enterado" de alertas 9/11 (Caso B). Cada instalación debe estar en el alcance del usuario. */
   async alertasEnterado(alcance: UsuarioAlcance, items: Array<{ idInstalacion: number; estado: number }>, comentario: string | null) {
     if (!this.atendidas) throw new InternalServerErrorException('Alertas atendidas no disponible');
     return this.atendidas.enterado(items, comentario, Number(alcance.userId) || null, async (id) => {

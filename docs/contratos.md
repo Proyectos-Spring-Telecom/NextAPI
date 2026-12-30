@@ -369,8 +369,8 @@ Cada instalación puede tener su propio límite de exceso de velocidad; no todos
 ### 11.x Alertas atendidas (03/12/2026)
 
 - `GET /monitoreo/list` y `monitoreo:actualizacion` agregan `alertaAtendida` (true solo si la alerta actual ya se atendió), `alertaAtendidaEn`, `idIncidenteAlerta`, `alertaAtendidaPor`, `alertaComentario`.
-- Caso A (2, 3, 8, pánico de panel): incidente cerrado del mismo episodio. La secundaria (3) abre incidente desde el 07/12/2026.
-- Caso B (9, 10, 11): `POST /monitoreo/alertas/enterado` (roles 1–5) `{ items: [{ idInstalacion, estado }], comentario? }` → tabla `AlertasRevisadas` por episodio (`deploy/sql/AlertasRevisadas.sql`).
+- Caso A (2, 3, 8, 10, pánico de panel): incidente cerrado del mismo episodio. La secundaria (3) abre incidente desde el 07/12/2026 y la falta de energía (10) por decisión del 30/12/2026.
+- Caso B (9, 11): `POST /monitoreo/alertas/enterado` (roles 1–5) `{ items: [{ idInstalacion, estado }], comentario? }` → tabla `AlertasRevisadas` por episodio (`deploy/sql/AlertasRevisadas.sql`).
 - Evento `monitoreo:alerta-atendida`.
 - Detalle para el front en `front-next.md` §38. No cambia estados, Posiciones, triggers ni Consola.
 
@@ -587,7 +587,7 @@ Dominio distinto de alarmas GPS (`Posiciones.alarma1` / `idEvento`).
 
 **Incidentes** (`/incidentes`): expediente abierto manualmente o **automáticamente** desde una `Posicion` o un `EventoAlarma` (snapshot `DatosOrigen`), con seguimientos.
 
-**Incidentes automáticos** (`src/incidentes/auto/`): al ingerir una posición cuyo `Estado` entra en alerta de Consola (2, 3, 8, 9, 10, 11; antes no lo estaba), NextAPI abre un incidente con `Descripcion` "Alerta automática: <alerta>".
+**Incidentes automáticos** (`src/incidentes/auto/`): al ingerir una posición cuyo `Estado` entra en alerta de Consola (2, 3, 8, 10; antes no lo estaba), NextAPI abre un incidente con `Descripcion` "Alerta automática: <alerta>".
 - Una alerta = IMEI + `Estado`, y además `IdEvento` si es de incidente propio (SOS, caída, ritmo cardiaco, colisión, volcadura, GNSS, sobrecupo): cada uno tiene su incidente aunque compartan estado.
 - Si ya hay uno **abierto** de esa misma alerta no se abre otro: la alerta nueva se agrega como seguimiento (`Medio` = "Alerta automática", `IdUsuario` null, `FechaHora` = la de la posición) con el texto "Nueva alerta: <alerta> · ubicación <lat>, <lng> · posición <Id>".
 - Un incidente solo se cierra con `PATCH /incidentes/:id/finalizar` (o `PATCH /incidentes/estatus/:id`); no hay cierre automático.
@@ -763,7 +763,7 @@ Validadas con Joi en `app.module.ts`.
 | `TELEMETRY_PENDIENTE_DIAS` | No (15) | Días que se guardan los mensajes de un equipo sin alta (`TelemetryPendiente`) para pasarlos a Posiciones al darlo de alta |
 | `TELEMETRY_PENDIENTE_INTERVAL_SEC` | No (300) | Cada cuánto se buscan equipos recién dados de alta con mensajes en espera |
 | `TELEMETRY_PENDIENTE_ENABLED` | No (true) | `false` apaga el paso a Posiciones (los mensajes se siguen guardando) |
-| `ALERTAS_REVISADAS_RECORDAR_HORAS` | No (0 = apagado) | Horas después del Enterado en que una alerta 3/9/10/11 que sigue igual vuelve a contar en el header (front-next §38) |
+| `ALERTAS_REVISADAS_RECORDAR_HORAS` | No (0 = apagado) | Horas después del Enterado en que una alerta 9/11 que sigue igual vuelve a contar en el header (front-next §38) |
 | `PARO_MOTOR_VIGENCIA_MIN` | No (10) | Minutos que espera un paro de motor (Suntech) a que el equipo se conecte; después vence (§14.4) |
 | `PARO_MOTOR_VELOCIDAD_MAX_KMH` | No (20) | Arriba de esta velocidad (última posición de hace ≤ 15 min), activar el paro pide `confirmarEnMovimiento` |
 
