@@ -20,6 +20,7 @@ import { Videos } from 'src/entities/Videos';
 import { IncidentesAutoService } from 'src/incidentes/auto/incidentes-auto.service';
 import {
   esEstadoAlertaConsola,
+  esSosPorPulsacion,
   iniciaAlertaConsola,
 } from 'src/incidentes/incidentes-alerta.util';
 import { MonitoreoGateway } from 'src/monitoreo/monitoreo.gateway';
@@ -184,7 +185,9 @@ export class PosicionIngestService {
       // Sin instalación activa la posición es evidencia (almacén, taller):
       // no le abre incidentes a ningún cliente (docs/motor-activos.md §7).
       abreIncidente =
-        (await this.iniciaAlerta(manager, req.imei, posicionData)) &&
+        // Un SOS por pulsación se registra aunque la unidad siga en 2/5.
+        (esSosPorPulsacion(posicionData.estado, posicionData.idEvento, req.protocol) ||
+          (await this.iniciaAlerta(manager, req.imei, posicionData))) &&
         (req.idInstalacion != null || (await this.instalacionActiva(manager, req.imei)));
 
       const previo = conAvisos ? await this.estadoIgnicion(manager, req.imei) : null;
@@ -267,6 +270,7 @@ export class PosicionIngestService {
           req.imei,
           Number(posicionData.estado),
           posicionData.idEvento ?? null,
+          req.protocol,
         );
       }
     }

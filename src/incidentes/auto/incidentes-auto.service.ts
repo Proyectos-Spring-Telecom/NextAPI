@@ -7,6 +7,7 @@ import {
   EstatusIncidente,
   TipoOrigenIncidente,
 } from 'src/common/estatus.enum';
+import { EnumCatEventos } from 'src/common/cat-eventos.enum';
 import { Clientes } from 'src/entities/Clientes';
 import { fechaPared, nowMexicoCityAsUtcDate } from 'src/utils/datetime-mexico.util';
 import { EventoAlarma } from 'src/entities/EventoAlarma';
@@ -21,8 +22,10 @@ import { SeguimientoIncidentes } from 'src/entities/SeguimientoIncidentes';
 import {
   descripcionAlertaAutomatica,
   esEstadoAlertaConsola,
+  esSosPorPulsacion,
   eventoIncidente,
   seguimientoAlertaRepetida,
+  VENTANA_MISMO_SOS_MS,
 } from '../incidentes-alerta.util';
 
 /** `DatosOrigen.alerta` del incidente de un equipo inservible que transmite. */
@@ -63,12 +66,18 @@ import { snapshotEventoAlarma, snapshotPosicion } from '../map-datos-origen.util
  * hay uno abierto para esa misma alerta no se duplica: la alerta nueva se
  * agrega como seguimiento (MEDIO_SEGUIMIENTO_ALERTA) para que el monitorista
  * la vea. El siguiente incidente se crea cuando se finaliza el reporte.
+ *
+ * SOS por pulsación (`esSosPorPulsacion`): cada uno queda registrado, en el
+ * incidente abierto o en uno nuevo si ya se cerró; se omite solo si esa misma
+ * pulsación (VENTANA_MISMO_SOS_MS) ya está en un incidente, abierto o cerrado.
  */
 @Injectable()
 export class IncidentesAutoService {
   private readonly logger = new Logger(IncidentesAutoService.name);
   /** Evita dobles altas si llegan dos posiciones de la misma alerta a la vez. */
   private readonly enCurso = new Set<string>();
+  /** SOS del mismo equipo que llegan a la vez: se atienden en orden, no se descartan. */
+  private readonly turnosSos = new Map<string, Promise<void>>();
   /** IMEI inservible con incidente vigente → hasta cuándo no se vuelve a consultar. */
   private readonly inservibleVisto = new Map<string, number>();
 
@@ -124,16 +133,27 @@ export class IncidentesAutoService {
     imeiRaw: string,
     estado: number,
     idEvento?: number | null,
+    protocolo = '',
   ): Promise<void> {
     if (!esEstadoAlertaConsola(estado)) return;
     const imei = imeiToString(imeiRaw);
     if (!imei || !Number.isFinite(posicionId) || posicionId < 1) return;
     const evento = eventoIncidente(idEvento);
+    const sos = esSosPorPulsacion(estado, evento, protocolo);
 
-    const clave = `${imei}|${estado}|${evento ?? ''}`;
-    if (this.enCurso.has(clave)) return;
-    this.enCurso.add(clave);
+    await this.enTurno(`${imei}|${estado}|${evento ?? ''}`, sos, () =>
+      this.registrarPosicionEnTurno(posicionId, imei, estado, idEvento, evento, sos),
+    );
+  }
 
+  private async registrarPosicionEnTurno(
+    posicionId: number,
+    imei: string,
+    estado: number,
+    idEvento: number | null | undefined,
+    evento: number | null,
+    sos: boolean,
+  ): Promise<void> {
     try {
       const unidad = await this.instalacionPorImei(imei);
       if (unidad == null) return;
@@ -156,7 +176,8 @@ export class IncidentesAutoService {
           .execute();
         if (
           !ligada.affected &&
-          (await this.repetidaEnVentana(abierto, estado, posicion.fechaHora))
+          ((await this.repetidaEnVentana(abierto, estado, posicion.fechaHora)) ||
+            (sos && (await this.mismoSos(idCliente, imei, posicion.fechaHora))))
         ) {
           this.logger.debug(
             `[IncidenteAuto] imei=${imei} estado=${estado} posicion=${posicionId} → repetida en Incidente=${abierto}, sin seguimiento`,
@@ -181,6 +202,13 @@ export class IncidentesAutoService {
           `[IncidenteAuto] imei=${imei} estado=${estado} evento=${evento ?? '-'} posicion=${posicionId} → seguimiento en Incidente=${abierto} (ya abierto)`,
         );
         this.avisarAlertaPosicion(abierto, false, idCliente, idInstalacion, imei, estado, evento, null, posicion.fechaHora);
+        return;
+      }
+
+      if (sos && (await this.mismoSos(idCliente, imei, posicion.fechaHora))) {
+        this.logger.log(
+          `[IncidenteAuto] imei=${imei} posicion=${posicionId} → misma pulsación de un SOS ya cerrado, no se abre otro`,
+        );
         return;
       }
 
@@ -238,8 +266,6 @@ export class IncidentesAutoService {
       this.logger.warn(
         `[IncidenteAuto] no se pudo crear incidente imei=${imei} estado=${estado} posicion=${posicionId}: ${(error as Error)?.message}`,
       );
-    } finally {
-      this.enCurso.delete(clave);
     }
   }
 
@@ -265,11 +291,20 @@ export class IncidentesAutoService {
     const imei = imeiToString(params.imei);
     if (!imei) return;
     const evento = eventoIncidente(params.idEvento);
+    const sos = esSosPorPulsacion(estado, evento, params.protocolo);
 
-    const clave = `${imei}|${estado}|${evento ?? ''}`;
-    if (this.enCurso.has(clave)) return;
-    this.enCurso.add(clave);
+    await this.enTurno(`${imei}|${estado}|${evento ?? ''}`, sos, () =>
+      this.registrarSinUbicacionEnTurno(params, imei, evento, sos),
+    );
+  }
 
+  private async registrarSinUbicacionEnTurno(
+    params: { estado: number; idEvento: number | null; fechaHora: Date; protocolo: string },
+    imei: string,
+    evento: number | null,
+    sos: boolean,
+  ): Promise<void> {
+    const { estado } = params;
     try {
       const instalacion = await this.dispositivosRepo
         .createQueryBuilder('d')
@@ -283,6 +318,7 @@ export class IncidentesAutoService {
       const idCliente = Number(instalacion?.idCliente);
       const idInstalacion = Number(instalacion?.idInstalacion);
       if (!(idCliente > 0)) return;
+      if (sos && (await this.mismoSos(idCliente, imei, params.fechaHora))) return;
 
       const etiqueta = descripcionAlertaAutomatica(estado, params.idEvento).replace(
         'Alerta automática: ',
@@ -381,8 +417,6 @@ export class IncidentesAutoService {
       this.logger.warn(
         `[IncidenteAuto] no se pudo crear el incidente sin ubicación imei=${imei} estado=${estado}: ${(error as Error)?.message}`,
       );
-    } finally {
-      this.enCurso.delete(clave);
     }
   }
 
@@ -771,6 +805,61 @@ export class IncidentesAutoService {
       .where('s.idIncidente = :idIncidente', { idIncidente })
       .andWhere('s.medio = :medio', { medio: MEDIO_SEGUIMIENTO_ALERTA })
       .andWhere('s.fechaHora BETWEEN :desde AND :hasta', { desde, hasta })
+      .limit(1)
+      .getRawOne<{ id: string | number }>();
+    return row != null;
+  }
+
+  /**
+   * Una alta a la vez por alerta. Los SOS por pulsación esperan su turno; el
+   * resto se descarta si ya hay una en curso.
+   */
+  private async enTurno(clave: string, esperar: boolean, tarea: () => Promise<void>): Promise<void> {
+    if (!esperar) {
+      if (this.enCurso.has(clave)) return;
+      this.enCurso.add(clave);
+      try {
+        await tarea();
+      } finally {
+        this.enCurso.delete(clave);
+      }
+      return;
+    }
+    const turno = (this.turnosSos.get(clave) ?? Promise.resolve()).then(tarea);
+    this.turnosSos.set(clave, turno);
+    try {
+      await turno;
+    } finally {
+      if (this.turnosSos.get(clave) === turno) this.turnosSos.delete(clave);
+    }
+  }
+
+  /**
+   * ¿Esta pulsación de SOS ya está en un incidente del equipo (abierto o
+   * cerrado), como origen o como seguimiento automático? Compara la hora del
+   * equipo: el reenvío de un SOS ya atendido no abre otro incidente.
+   */
+  private async mismoSos(idCliente: number, imei: string, fechaHora: Date | string): Promise<boolean> {
+    const t = new Date(fechaHora).getTime();
+    if (!Number.isFinite(t)) return false;
+    const desde = new Date(t - VENTANA_MISMO_SOS_MS);
+    const hasta = new Date(t + VENTANA_MISMO_SOS_MS);
+    const row = await this.incidentesRepo
+      .createQueryBuilder('inc')
+      .leftJoin(
+        SeguimientoIncidentes,
+        's',
+        's.idIncidente = inc.id AND s.medio = :medio AND s.fechaHora > :desde AND s.fechaHora < :hasta',
+        { medio: MEDIO_SEGUIMIENTO_ALERTA, desde, hasta },
+      )
+      .select('inc.id', 'id')
+      .where('inc.idCliente = :idCliente', { idCliente })
+      .andWhere('inc.tipoOrigen = :tipo', { tipo: TipoOrigenIncidente.POSICION })
+      .andWhere("JSON_UNQUOTE(JSON_EXTRACT(inc.DatosOrigen, '$.imei')) = :imei", { imei })
+      .andWhere("CAST(JSON_EXTRACT(inc.DatosOrigen, '$.estado') AS SIGNED) = :estado", { estado: ESTADO_PANICO })
+      .andWhere("CAST(JSON_EXTRACT(inc.DatosOrigen, '$.idEvento') AS SIGNED) = :evento", { evento: EnumCatEventos.HELP_ME })
+      .andWhere("JSON_EXTRACT(inc.DatosOrigen, '$.alerta') IS NULL")
+      .andWhere('((inc.fechaInicio > :desde AND inc.fechaInicio < :hasta) OR s.id IS NOT NULL)')
       .limit(1)
       .getRawOne<{ id: string | number }>();
     return row != null;

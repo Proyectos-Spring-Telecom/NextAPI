@@ -87,6 +87,34 @@ export function iniciaAlertaConsola(
   return actual != null && previo != null && actual !== previo;
 }
 
+/**
+ * Protocolos cuyo pánico es un bit retenido: el equipo lo repite en cada
+ * posición hasta que se libera (TrackCam: 0x8203 tras 3 reportes, ~3 min entre
+ * uno y otro si está detenida). Una repetición no es otro SOS: ahí manda el
+ * cambio de estado (`iniciaAlertaConsola`).
+ */
+export const PROTOCOLOS_SOS_RETENIDO: ReadonlySet<string> = new Set(['jt808', 's18']);
+
+/**
+ * Dos SOS del mismo equipo a menos de esto (hora del equipo) son la misma
+ * pulsación: Jimi y los legados la repiten 2 o 3 veces en 1 a 3 s.
+ */
+export const VENTANA_MISMO_SOS_MS = 5_000;
+
+/**
+ * SOS de un equipo que manda un mensaje por pulsación (Suntech, legados, Jimi,
+ * FA100S): cada uno se registra aunque UltimaPosicion siga en 2/5 (21/12/2026:
+ * dos SOS seguidos no quedaron en el incidente 284). Caída y antena siguen la
+ * regla por cambio de estado.
+ */
+export function esSosPorPulsacion(estado: unknown, idEvento: unknown, protocolo: string): boolean {
+  return (
+    estadoEntero(estado) === 2 &&
+    eventoIncidente(idEvento) === EnumCatEventos.HELP_ME &&
+    !PROTOCOLOS_SOS_RETENIDO.has(protocolo)
+  );
+}
+
 export function etiquetaEstadoPosicion(estado: unknown): string | null {
   const n = estadoEntero(estado);
   return n != null ? (ETIQUETAS_ESTADO_POSICION[n] ?? null) : null;
